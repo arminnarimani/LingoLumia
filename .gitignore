@@ -1,0 +1,20 @@
+# Rust build output
+/target/
+/installer/target/
+
+# Local database and runtime files
+*.sqlite3
+*.db
+dictionary-last-check.txt
+
+# Windows build artifacts are attached to GitHub Releases, not committed
+/dist/*.exe
+/dist/*.msi
+/dist/*.zip
+/dist/SHA256SUMS.txt
+
+# Editor and OS files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
