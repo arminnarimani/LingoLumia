@@ -2,14 +2,15 @@
 
 LingoLumia is a Windows desktop dictionary and selection translator by [Armin Narimani](https://arminnarimani.ir).
 
-**Current release: v1.0.2.** See the [release notes](docs/releases/v1.0.2.md) and [build and publishing guide](PUBLISHING.md).
+**Current release: v1.0.3.** See the [release notes](docs/releases/v1.0.3.md) and [build and publishing guide](PUBLISHING.md).
 
 ## Features
 
 - Select text in another Windows app and translate it with the configurable global hotkey (default `Ctrl+Shift+Space`) or the floating LingoLumia icon.
 - Read selected text through Windows UI Automation when available; the clipboard fallback restores the previous clipboard contents.
+- Show a small translation action icon beside selected text in apps that expose selection bounds through Windows UI Automation.
 - Open one translation window at a time, copy the result, and exit fully from the notification-area menu.
-- Configure translation directions, Windows startup, hotkey, colors, opacity, font, size, theme, floating-icon shape, and window style in Settings.
+- Configure translation directions, Windows startup, hotkey, colors, opacity, section-specific translation font sizes, pronunciation and example visibility, theme, floating-icon shape, and window style in Settings.
 - Use the installer or the standalone executable. The installer provides a step-by-step wizard, installs per-user, creates a Start Menu shortcut, and can enable launch at sign-in.
 
 ## Dictionary and privacy
@@ -20,7 +21,7 @@ Persian-to-English currently uses a small starter set, so coverage is limited. T
 
 ## Download
 
-The versioned `dist/v1.0.2/` folder contains release files after building:
+The versioned `dist/v1.0.3/` folder contains release files after building:
 
 - `LingoLumia.exe` is the portable application. Keep `English-Persian-Dictionary-LICENSE.txt` beside it when redistributing.
 - `LingoLumia-Setup.exe` is the per-user installer. It installs the app and both license notices, creates a Start Menu launcher, and can enable startup launch.

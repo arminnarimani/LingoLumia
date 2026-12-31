@@ -1,4 +1,4 @@
-# Build and publish LingoLumia v1.0.2
+# Build and publish LingoLumia v1.0.3
 
 The GitHub repository is already connected as `arminnarimani/LingoLumia`. These commands build the portable app and guided installer, then publish the release assets. Publishing makes the release public; inspect the commit and files first.
 
@@ -9,7 +9,7 @@ Run from the project root in PowerShell. Rust MSVC and Visual Studio's C++ workl
 ```powershell
 cargo build --release
 cargo build --release --manifest-path installer\Cargo.toml
-$releaseDir = Join-Path (Get-Location) 'dist\v1.0.2'
+$releaseDir = Join-Path (Get-Location) 'dist\v1.0.3'
 New-Item -ItemType Directory -Force $releaseDir | Out-Null
 Copy-Item target\release\lingolumia.exe (Join-Path $releaseDir 'LingoLumia.exe') -Force
 Copy-Item installer\target\release\LingoLumia-Setup.exe (Join-Path $releaseDir 'LingoLumia-Setup.exe') -Force
@@ -31,7 +31,7 @@ git add .gitignore README.md CHANGELOG.md PUBLISHING.md LICENSE Cargo.toml Cargo
 git add "LingoLumia EN-Farsi Translation Icon.png"
 git status --short
 git diff --cached --check
-git commit -m "Release LingoLumia v1.0.2"
+git commit -m "Release LingoLumia v1.0.3"
 git push origin main
 ```
 
@@ -40,14 +40,14 @@ git push origin main
 Install and authenticate GitHub CLI if needed (`winget install --id GitHub.cli --exact`, then `gh auth login`). Publish the executable files, both license notices, and checksums:
 
 ```powershell
-gh release create v1.0.2 `
-  dist\v1.0.2\LingoLumia-Setup.exe `
-  dist\v1.0.2\LingoLumia.exe `
-  dist\v1.0.2\LingoLumia-GPL-2.0.txt `
-  dist\v1.0.2\English-Persian-Dictionary-LICENSE.txt `
-  dist\v1.0.2\SHA256SUMS.txt `
-  --title "LingoLumia v1.0.2" `
-  --notes-file docs\releases\v1.0.2.md
+gh release create v1.0.3 `
+  dist\v1.0.3\LingoLumia-Setup.exe `
+  dist\v1.0.3\LingoLumia.exe `
+  dist\v1.0.3\LingoLumia-GPL-2.0.txt `
+  dist\v1.0.3\English-Persian-Dictionary-LICENSE.txt `
+  dist\v1.0.3\SHA256SUMS.txt `
+  --title "LingoLumia v1.0.3" `
+  --notes-file docs\releases\v1.0.3.md
 ```
 
 After publishing, check that the repository and release are public and verify the release asset downloads and SHA-256 values from a signed-out browser.

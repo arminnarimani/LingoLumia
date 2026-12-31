@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.3] - 2026-12-31
+
+Refined the About page and selection translation card.
+
+- Moved creator and website details to a centered footer in About.
+- Added a larger primary translation, a smaller field for additional meanings, and separate fields for the selected word, pronunciation, synonyms, and example.
+- Added separate font-size controls for each translation section and settings to hide pronunciation or examples.
+- Applied the Windows Explorer visual theme to the Settings dropdowns.
+- Added a small translation icon beside selected text and positioned the translation popup by the selected text when the foreground app exposes selection bounds through UI Automation.
+
+See [the release notes](docs/releases/v1.0.3.md) for details and limitations.
+
 ## [1.0.2] - 2026-12-31
 
 Polished the translation popup and main window behavior.

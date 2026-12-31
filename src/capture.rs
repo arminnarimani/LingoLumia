@@ -5,7 +5,7 @@ use windows::{
         System::{
             DataExchange::{CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData},
             Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE, GMEM_ZEROINIT},
-            Ole::{OleGetClipboard, OleSetClipboard},
+            Ole::{OleGetClipboard, OleSetClipboard, SafeArrayAccessData, SafeArrayDestroy, SafeArrayUnaccessData},
         },
         UI::{
             Accessibility::{IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId},
@@ -179,6 +179,10 @@ unsafe fn restore_unicode_clipboard(owner: HWND, backup: Option<HGLOBAL>) -> Res
 }
 
 pub unsafe fn selected_text(automation: &IUIAutomation, foreground: HWND, focused_before_hotkey: HWND, own_window: HWND) -> Result<String, CaptureError> {
+    selected_text_with_bounds(automation, foreground, focused_before_hotkey, own_window).map(|(text, _)| text)
+}
+
+pub unsafe fn selected_text_with_bounds(automation: &IUIAutomation, foreground: HWND, focused_before_hotkey: HWND, own_window: HWND) -> Result<(String, Option<windows::Win32::Foundation::RECT>), CaptureError> {
     if foreground.0.is_null() || foreground == own_window || focused_before_hotkey.0.is_null() {
         return Err(CaptureError::FocusChanged);
     }
@@ -198,6 +202,7 @@ pub unsafe fn selected_text(automation: &IUIAutomation, foreground: HWND, focuse
                     let count = ranges.Length().map_err(|_| CaptureError::ReadFailed)?;
                     if count > 0 {
                         let mut text = String::new();
+                        let mut bounds: Option<(f64, f64, f64, f64)> = None;
                         for index in 0..count.min(16) {
                             let range = ranges.GetElement(index).map_err(|_| CaptureError::ReadFailed)?;
                             let part = range.GetText(8192).map_err(|_| CaptureError::ReadFailed)?.display().to_string();
@@ -205,9 +210,33 @@ pub unsafe fn selected_text(automation: &IUIAutomation, foreground: HWND, focuse
                                 if !text.is_empty() { text.push(' '); }
                                 text.push_str(&part);
                             }
+                            if let Ok(array) = range.GetBoundingRectangles() {
+                                if !array.is_null() {
+                                    let mut data = std::ptr::null_mut();
+                                    if SafeArrayAccessData(array, &mut data).is_ok() && !data.is_null() {
+                                        let length = (*array).rgsabound[0].cElements as usize;
+                                        let values = std::slice::from_raw_parts(data.cast::<f64>(), length);
+                                        for rect in values.chunks_exact(4) {
+                                            if rect[2] <= 0.0 || rect[3] <= 0.0 { continue; }
+                                            bounds = Some(match bounds {
+                                                Some((left, top, right, bottom)) => (left.min(rect[0]), top.min(rect[1]), right.max(rect[0] + rect[2]), bottom.max(rect[1] + rect[3])),
+                                                None => (rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]),
+                                            });
+                                        }
+                                        let _ = SafeArrayUnaccessData(array);
+                                    }
+                                    let _ = SafeArrayDestroy(array);
+                                }
+                            }
                             if text.chars().count() > 8192 { return Err(CaptureError::ReadFailed); }
                         }
-                        if !text.trim().is_empty() { return Ok(text.trim().to_owned()); }
+                        if !text.trim().is_empty() {
+                            let rect = bounds.map(|(left, top, right, bottom)| windows::Win32::Foundation::RECT {
+                                left: left.round() as i32, top: top.round() as i32,
+                                right: right.round() as i32, bottom: bottom.round() as i32,
+                            });
+                            return Ok((text.trim().to_owned(), rect));
+                        }
                     }
                 }
             }

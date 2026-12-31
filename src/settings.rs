@@ -9,6 +9,12 @@ pub struct Settings {
     pub background: u32,
     pub font: String,
     pub font_size: i32,
+    pub word_font_size: i32,
+    pub primary_font_size: i32,
+    pub secondary_font_size: i32,
+    pub details_font_size: i32,
+    pub show_pronunciation: bool,
+    pub show_example: bool,
     pub x: i32,
     pub y: i32,
     pub hotkey: String,
@@ -25,7 +31,9 @@ impl Default for Settings {
         Self {
             size: 38, opacity: 92, color: 0xB9A7FF,
             text_color: 0xF5EFFF, background: 0x25222C,
-            font: "Vazir".to_owned(), font_size: 17, x: 1200, y: 260,
+            font: "Vazir".to_owned(), font_size: 17,
+            word_font_size: 16, primary_font_size: 23, secondary_font_size: 16, details_font_size: 15,
+            show_pronunciation: true, show_example: true, x: 1200, y: 260,
             hotkey: "Ctrl+Shift+Space".to_owned(), theme: "Dark".to_owned(),
             style: "Liquid Glass".to_owned(), shape: "Round".to_owned(),
             startup: true, en_fa: true, fa_en: true,
@@ -48,6 +56,12 @@ impl Settings {
                 "background" => if let Some(v) = parse_color(value) { settings.background = v; },
                 "font" => if !value.is_empty() && value.len() <= 48 { settings.font = value.to_owned(); },
                 "font_size" => if let Ok(v) = value.parse::<i32>() { settings.font_size = v.clamp(12, 30); },
+                "word_font_size" => if let Ok(v) = value.parse::<i32>() { settings.word_font_size = v.clamp(12, 36); },
+                "primary_font_size" => if let Ok(v) = value.parse::<i32>() { settings.primary_font_size = v.clamp(14, 42); },
+                "secondary_font_size" => if let Ok(v) = value.parse::<i32>() { settings.secondary_font_size = v.clamp(12, 36); },
+                "details_font_size" => if let Ok(v) = value.parse::<i32>() { settings.details_font_size = v.clamp(11, 30); },
+                "show_pronunciation" => settings.show_pronunciation = value != "false",
+                "show_example" => settings.show_example = value != "false",
                 "x" => if let Ok(v) = value.parse::<i32>() { settings.x = v; },
                 "y" => if let Ok(v) = value.parse::<i32>() { settings.y = v; },
                 "hotkey" => if !value.is_empty() && value.len() <= 48 { settings.hotkey = value.to_owned(); },
@@ -66,10 +80,12 @@ impl Settings {
     pub fn save(&self, data_dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(data_dir)?;
         std::fs::write(data_dir.join("settings.ini"), format!(
-            "size={}\nopacity={}\ncolor=#{:06X}\ntext_color=#{:06X}\nbackground=#{:06X}\nfont={}\nfont_size={}\nx={}\ny={}\nhotkey={}\ntheme={}\nstyle={}\nshape={}\nstartup={}\nen_fa={}\nfa_en={}\n",
+            "size={}\nopacity={}\ncolor=#{:06X}\ntext_color=#{:06X}\nbackground=#{:06X}\nfont={}\nfont_size={}\nword_font_size={}\nprimary_font_size={}\nsecondary_font_size={}\ndetails_font_size={}\nshow_pronunciation={}\nshow_example={}\nx={}\ny={}\nhotkey={}\ntheme={}\nstyle={}\nshape={}\nstartup={}\nen_fa={}\nfa_en={}\n",
             self.size, self.opacity, self.color & 0x00ff_ffff,
             self.text_color & 0x00ff_ffff, self.background & 0x00ff_ffff,
-            self.font, self.font_size, self.x, self.y, self.hotkey, self.theme, self.style, self.shape,
+            self.font, self.font_size, self.word_font_size, self.primary_font_size, self.secondary_font_size,
+            self.details_font_size, self.show_pronunciation, self.show_example,
+            self.x, self.y, self.hotkey, self.theme, self.style, self.shape,
             self.startup, self.en_fa, self.fa_en
         ))
     }
