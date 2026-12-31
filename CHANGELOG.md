@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.4] - 2026-12-31
+
+Improved readability and overflow handling in the selection translation popup.
+
+- Replaced the clipped single-line primary translation with a multiline field that wraps and scrolls.
+- Kept additional meanings in their own multiline scrollable field and made the popup resizable.
+- Applied configured font sizes as explicit pixel heights so the word and primary translation have a visible size hierarchy.
+
+See [the release notes](docs/releases/v1.0.4.md) for details.
+
 ## [1.0.3] - 2026-12-31
 
 Refined the About page and selection translation card.

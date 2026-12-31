@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "lingolumia"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "rusqlite",
  "unicode-normalization",

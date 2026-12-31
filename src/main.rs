@@ -512,7 +512,7 @@ unsafe extern "system" fn settings_proc_ui(hwnd: HWND, message: u32, wparam: WPA
             add_control(hwnd, w!("EDIT"), w!(""), 490, 614, 70, 34, SETTINGS_DETAILS_SIZE, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
             add_control(hwnd, w!("STATIC"), w!("نشان شناور کنار متن انتخاب‌شده ظاهر می‌شود و با لبهٔ صفحه هم‌تراز می‌ماند."), 45, 650, 560, 28, 3107, SS_RIGHT_LOCAL);
 
-            add_control(hwnd, w!("STATIC"), w!("LingoLumia v1.0.3"), 45, 132, 560, 42, SETTINGS_ABOUT_VERSION_LABEL, SS_CENTER_LOCAL);
+            add_control(hwnd, w!("STATIC"), w!("LingoLumia v1.0.4"), 45, 132, 560, 42, SETTINGS_ABOUT_VERSION_LABEL, SS_CENTER_LOCAL);
             add_control(hwnd, w!("STATIC"), w!("واژه‌نامهٔ انگلیسی به فارسی به‌صورت آفلاین در برنامه است."), 45, 194, 560, 52, SETTINGS_ABOUT_DICTIONARY_LABEL, SS_CENTER_LOCAL);
             add_control(hwnd, w!("STATIC"), w!("سازنده: Armin Narimani"), 45, 558, 560, 36, SETTINGS_ABOUT_CREATOR_LABEL, SS_CENTER_LOCAL);
             add_control(hwnd, w!("BUTTON"), w!("arminnarimani.ir  ↗"), 190, 604, 270, 42, SETTINGS_SITE_LINK, BS_PUSHBUTTON | WS_TABSTOP);
@@ -695,7 +695,7 @@ unsafe fn open_translation_popup(owner: HWND, text: &str) {
     let (x, y) = popup_position(&anchor, 460, 540);
     let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
     if let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), POPUP_CLASS, w!("LingoLumia"),
-        WS_POPUP | WS_CAPTION | WS_SYSMENU, x, y, 460, 540, Some(owner), None, Some(instance), None) {
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME, x, y, 480, 590, Some(owner), None, Some(instance), None) {
         ACTIVE_POPUP.store(hwnd.0 as isize, Ordering::Relaxed);
         let query = text.split_whitespace().next().unwrap_or(text).trim_matches(|c: char| !c.is_alphanumeric());
         let path = DATA_DIR.get().map(|dir| database::database_path(dir));
@@ -731,9 +731,10 @@ unsafe extern "system" fn translation_popup_proc(hwnd: HWND, message: u32, wpara
             add_control(hwnd, w!("STATIC"), w!(""), 20, 17, 414, 38, 110, SS_RIGHT_LOCAL);
             let translation = add_control(hwnd, w!("STATIC"), w!(""), 0, 0, 1, 1, 111, SS_RIGHT_LOCAL);
             let _ = ShowWindow(translation, SW_HIDE);
-            add_control(hwnd, w!("EDIT"), w!(""), 20, 138, 414, 58, 112,
+            add_control(hwnd, w!("EDIT"), w!(""), 20, 148, 414, 72, 112,
                 ES_MULTILINE_LOCAL | ES_AUTOVSCROLL_LOCAL | ES_READONLY_LOCAL | ES_RIGHT_LOCAL | WS_BORDER | WS_VSCROLL | WS_TABSTOP);
-            add_control(hwnd, w!("STATIC"), w!(""), 20, 66, 414, 62, 113, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("EDIT"), w!(""), 20, 66, 414, 72, 113,
+                ES_MULTILINE_LOCAL | ES_AUTOVSCROLL_LOCAL | ES_READONLY_LOCAL | ES_RIGHT_LOCAL | WS_BORDER | WS_VSCROLL | WS_TABSTOP);
             add_control(hwnd, w!("STATIC"), w!(""), 20, 200, 414, 30, 114, SS_RIGHT_LOCAL);
             add_control(hwnd, w!("STATIC"), w!(""), 20, 240, 414, 36, 115, SS_RIGHT_LOCAL);
             add_control(hwnd, w!("EDIT"), w!(""), 20, 286, 414, 140, 116,
@@ -758,8 +759,8 @@ unsafe extern "system" fn translation_popup_proc(hwnd: HWND, message: u32, wpara
             let width = (lparam.0 as u32 & 0xffff) as i32;
             let height = ((lparam.0 as u32 >> 16) & 0xffff) as i32;
             if width > 0 && height > 0 {
-                if let Ok(button) = GetDlgItem(Some(hwnd), SEARCH_COPY as i32) { let _ = MoveWindow(button, 20, height - 78, 48, 38, true); }
-                if let Ok(button) = GetDlgItem(Some(hwnd), SETTINGS_BUTTON as i32) { let _ = MoveWindow(button, width - 68, height - 78, 48, 38, true); }
+                if let Ok(button) = GetDlgItem(Some(hwnd), SEARCH_COPY as i32) { let _ = MoveWindow(button, 20, height - 66, 48, 38, true); }
+                if let Ok(button) = GetDlgItem(Some(hwnd), SETTINGS_BUTTON as i32) { let _ = MoveWindow(button, width - 68, height - 66, 48, 38, true); }
                 let config = current_settings();
                 layout_translation_popup(hwnd, &config, !get_control_text(hwnd, 112).trim().is_empty(), !get_control_text(hwnd, 114).trim().is_empty(), !get_control_text(hwnd, 115).trim().is_empty());
             }
@@ -782,29 +783,31 @@ fn meaning_parts(meaning: &str) -> Vec<String> {
 }
 
 unsafe fn layout_translation_popup(hwnd: HWND, config: &settings::Settings, has_more: bool, has_pronunciation: bool, has_synonyms: bool) {
-    if let Ok(word) = GetDlgItem(Some(hwnd), 110) { let _ = MoveWindow(word, 20, 18, 414, 38, true); }
-    if let Ok(primary) = GetDlgItem(Some(hwnd), 113) { let _ = MoveWindow(primary, 20, 66, 414, 62, true); }
-    let mut y = 138;
+    let mut client = RECT::default();
+    let _ = GetClientRect(hwnd, &mut client);
+    let width = (client.right - 40).max(120);
+    let content_bottom = (client.bottom - 82).max(180);
+    if let Ok(word) = GetDlgItem(Some(hwnd), 110) { let _ = MoveWindow(word, 20, 18, width, 40, true); }
+    if let Ok(primary) = GetDlgItem(Some(hwnd), 113) { let _ = MoveWindow(primary, 20, 66, width, 72, true); }
+    let mut y = 148;
     if let Ok(more) = GetDlgItem(Some(hwnd), 112) {
         let _ = ShowWindow(more, if has_more { SW_SHOW } else { SW_HIDE });
-        if has_more { let _ = MoveWindow(more, 20, y, 414, 58, true); y += 66; }
+        if has_more { let _ = MoveWindow(more, 20, y, width, 72, true); y += 82; }
     }
     if let Ok(pronunciation) = GetDlgItem(Some(hwnd), 114) {
         let show = config.show_pronunciation && has_pronunciation;
         let _ = ShowWindow(pronunciation, if show { SW_SHOW } else { SW_HIDE });
-        if show { let _ = MoveWindow(pronunciation, 20, y, 414, 30, true); y += 38; }
+        if show { let _ = MoveWindow(pronunciation, 20, y, width, 34, true); y += 42; }
     }
     if let Ok(synonyms) = GetDlgItem(Some(hwnd), 115) {
         let _ = ShowWindow(synonyms, if has_synonyms { SW_SHOW } else { SW_HIDE });
-        if has_synonyms { let _ = MoveWindow(synonyms, 20, y, 414, 34, true); y += 42; }
+        if has_synonyms { let _ = MoveWindow(synonyms, 20, y, width, 40, true); y += 48; }
     }
     if let Ok(example) = GetDlgItem(Some(hwnd), 116) {
         let show = config.show_example && !get_text(example).trim().is_empty();
         let _ = ShowWindow(example, if show { SW_SHOW } else { SW_HIDE });
         if show {
-            let mut client = RECT::default();
-            let _ = GetClientRect(hwnd, &mut client);
-            let _ = MoveWindow(example, 20, y, 414, (client.bottom - 102 - y).max(72), true);
+            let _ = MoveWindow(example, 20, y, width, (content_bottom - y).max(72), true);
         }
     }
 }
@@ -1411,7 +1414,7 @@ fn create_ui_font(face: &str, size: i32) -> HFONT {
 fn create_ui_font_weight(face: &str, size: i32, weight: i32) -> HFONT {
     let face = wide(face);
     unsafe {
-        CreateFontW(size, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET,
+        CreateFontW(-size.abs(), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
             (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(face.as_ptr()))
     }
