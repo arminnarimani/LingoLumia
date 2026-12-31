@@ -1,11 +1,15 @@
 [package]
-name = "wordglass-setup"
-version = "0.1.0"
+name = "lingolumia-setup"
+version = "1.0.1"
 edition = "2021"
+build = "build.rs"
 
 [dependencies]
-windows = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader"] }
+
+[build-dependencies]
+winres = "0.1"
 
 [[bin]]
-name = "WordGlass-Setup"
+name = "LingoLumia-Setup"
 path = "src/main.rs"

@@ -1,8 +1,10 @@
 [package]
-name = "wordglass"
-version = "0.1.0"
+name = "lingolumia"
+version = "1.0.1"
 edition = "2021"
-description = "A lightweight floating Persian-English translator for Windows"
+description = "A lightweight floating English-Persian translator for Windows"
+license = "GPL-2.0-only"
+build = "build.rs"
 
 [dependencies]
 rusqlite = { version = "0.38", features = ["bundled"] }
@@ -24,3 +26,6 @@ windows = { version = "0.101", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[build-dependencies]
+winres = "0.1"

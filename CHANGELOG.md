@@ -1,13 +1,13 @@
 # Changelog
 
-## [0.1.0] - 2026-12-30
+## [1.0.1] - 2026-12-31
 
-Initial public release of WordGlass for Windows.
+Refreshed the Windows desktop experience.
 
-- Floating selection translator with configurable global hotkey.
-- English-to-Persian offline lookup using the bundled English-Persian Dictionary v3.1 dataset.
-- Starter Persian-to-English entries; coverage is limited.
-- Appearance, theme, floating icon, startup, and translation-direction settings.
-- Per-user Windows installer and standalone executable.
+- Added a resizable main search window that opens from the executable and tray icon.
+- Added a compact dismiss-on-outside-click popup for selected text, with translation, pronunciation, synonyms, settings, and copy controls.
+- Switched the floating badge to the supplied LingoLumia logo and removed its full-exit action.
+- Kept full application exit in the tray's right-click menu.
+- Removed always-on-top behavior from the main, settings, and translation windows.
 
-See [the release notes](docs/releases/v0.1.0.md) for installation details and known limitations.
+See [the release notes](docs/releases/v1.0.1.md) for installation details and known limitations.

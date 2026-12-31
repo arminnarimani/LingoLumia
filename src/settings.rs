@@ -28,7 +28,7 @@ impl Default for Settings {
             font: "Vazir".to_owned(), font_size: 17, x: 1200, y: 260,
             hotkey: "Ctrl+Shift+Space".to_owned(), theme: "Dark".to_owned(),
             style: "Liquid Glass".to_owned(), shape: "Round".to_owned(),
-            startup: false, en_fa: true, fa_en: true,
+            startup: true, en_fa: true, fa_en: true,
         }
     }
 }

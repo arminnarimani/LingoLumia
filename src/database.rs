@@ -261,7 +261,7 @@ fn is_persian_char(c: char) -> bool {
 fn seed_starter_words(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute(
         "INSERT OR IGNORE INTO sources(source_id,source_name,license,attribution)
-         VALUES ('wordglass-starter','WordGlass starter words','CC0-1.0','WordGlass project')",
+         VALUES ('lingolumia-starter','LingoLumia starter words','CC0-1.0','LingoLumia project')",
         [],
     )?;
     connection.execute(
@@ -295,7 +295,7 @@ fn seed_starter_words(connection: &Connection) -> rusqlite::Result<()> {
         tx.execute(
             "INSERT INTO entries(headword,normalized,direction,meaning,part_of_speech,
                                  pronunciation_ipa,synonyms,source_id)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,'wordglass-starter')",
+             VALUES (?1,?2,?3,?4,?5,?6,?7,'lingolumia-starter')",
             params![word, normalize(word), if word.chars().any(is_persian_char) { "fa-en" } else { "en-fa" }, meaning, pos, ipa, synonyms],
         )?;
     }

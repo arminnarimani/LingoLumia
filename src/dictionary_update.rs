@@ -81,7 +81,7 @@ fn json_strings(document: &str, key: &str) -> Vec<String> {
 
 fn request(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     unsafe {
-        let agent = InternetOpenW(w!("WordGlass/1.0"), INTERNET_OPEN_TYPE_PRECONFIG.0, PCWSTR::null(), PCWSTR::null(), 0);
+        let agent = InternetOpenW(w!("LingoLumia/1.0"), INTERNET_OPEN_TYPE_PRECONFIG.0, PCWSTR::null(), PCWSTR::null(), 0);
         if agent.is_null() { return Err("ارتباط امن با مخزن واژه‌نامه آغاز نشد.".into()); }
         let result = (|| {
             let wide_url = url.encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();

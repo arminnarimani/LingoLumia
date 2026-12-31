@@ -1,48 +1,47 @@
-# WordGlass
+# LingoLumia
 
-WordGlass is a small Windows desktop dictionary and selection translator.
+LingoLumia is a Windows desktop dictionary and selection translator by [Armin Narimani](https://arminnarimani.ir).
 
-Created by [Armin Narimani](https://arminnarimani.ir).
-
-**First public release: v0.1.0.** See [release notes](docs/releases/v0.1.0.md) and [publishing instructions](PUBLISHING.md).
+**Current release: v1.0.1.** See the [release notes](docs/releases/v1.0.1.md) and [build and publishing guide](PUBLISHING.md).
 
 ## Features
 
-- The app opens its translation window when it starts. Select text in another app and use `Ctrl+Shift+Space` (changeable in Settings), or click the floating `A↔ا` mark.
-- The selected text is read through Windows UI Automation when possible. Clipboard fallback temporarily copies the selection and restores the clipboard afterward.
-- A new lookup replaces the current translation window. Use **Copy result** to copy the displayed translation.
-- The notification area menu opens WordGlass or exits it completely.
-- Settings include **Appearance** (Liquid Glass, Soft, or Classic; System, Light, or Dark; badge shape, accent/text/background colors, opacity, size, and Vazir/IRANSans font choice) and About (version 0.1.0, Armin Narimani, arminnarimani.ir).
-- Startup launch and each translation direction can be switched on or off.
+- Select text in another Windows app and translate it with the configurable global hotkey (default `Ctrl+Shift+Space`) or the floating LingoLumia icon.
+- Read selected text through Windows UI Automation when available; the clipboard fallback restores the previous clipboard contents.
+- Open one translation window at a time, copy the result, and exit fully from the notification-area menu.
+- Configure translation directions, Windows startup, hotkey, colors, opacity, font, size, theme, floating-icon shape, and window style in Settings.
+- Use the installer or the standalone executable. The installer provides a step-by-step wizard, installs per-user, creates a Start Menu shortcut, and can enable launch at sign-in.
 
-## Dictionary
+## Dictionary and privacy
 
-English-to-Persian lookup uses the bundled English-Persian Dictionary v3.1 package (164,524 entries). Lookup is offline. The app checks the source's GitHub Releases weekly and provides a manual update action in Settings. Selected text is not sent over the network.
+English-to-Persian lookup works offline with the bundled English-Persian Dictionary v3.1 dataset (164,524 entries). Selected text is not sent to the dictionary publisher. The app can check that publisher's GitHub Releases for dictionary updates.
 
-Persian-to-English is enabled and uses the small starter set currently bundled with WordGlass. Its coverage is limited; the English-to-Persian dataset does not include a licensed reverse dictionary. The included English-to-Persian source is MIT licensed and its license ships beside the app. The source project notes that 7,016 frequent definitions were AI-rewritten and have not been reviewed by a human Persian editor.
+Persian-to-English currently uses a small starter set, so coverage is limited. The English-Persian source notes that 7,016 frequent definitions were AI-rewritten and have not been reviewed by a human Persian editor.
 
-## Download and install
+## Download
 
-Ready-to-run files are in `dist/`:
+The `dist/` folder contains release files after building:
 
-- `WordGlass.exe` runs directly.
-- `WordGlass-Setup.exe` installs per-user under `%LOCALAPPDATA%\Programs\WordGlass`, creates a Start Menu launcher, and starts the app.
-- Keep `English-Persian-Dictionary-LICENSE.txt` with the standalone executable when redistributing it. The installer also places it beside the installed app.
-
-For this initial release, the built files are in `dist/`. GitHub release assets and their SHA-256 checksums are prepared using the steps in `PUBLISHING.md`.
+- `LingoLumia.exe` is the portable application. Keep `English-Persian-Dictionary-LICENSE.txt` beside it when redistributing.
+- `LingoLumia-Setup.exe` is the per-user installer. It installs the app and both license notices, creates a Start Menu launcher, and can enable startup launch.
+- `LingoLumia-GPL-2.0.txt` contains the application's source license.
+- `SHA256SUMS.txt` contains hashes for release assets.
 
 ## Build from source
 
-Install stable Rust with the MSVC toolchain and Visual Studio's **Desktop development with C++** workload, then run from PowerShell:
+On Windows, install stable Rust with the MSVC toolchain and Visual Studio's **Desktop development with C++** workload. From PowerShell at the repository root:
 
 ```powershell
-cargo check
 cargo build --release
 cargo build --release --manifest-path installer\Cargo.toml
+New-Item -ItemType Directory -Force dist | Out-Null
+Copy-Item target\release\lingolumia.exe dist\LingoLumia.exe -Force
+Copy-Item installer\target\release\LingoLumia-Setup.exe dist\LingoLumia-Setup.exe -Force
+Copy-Item data\English-Persian-Dictionary-LICENSE.txt dist\English-Persian-Dictionary-LICENSE.txt -Force
 ```
 
-The app embeds the English-Persian TSV and builds a local SQLite dictionary on first launch. The setup executable embeds the app and dictionary license.
+The application embeds the dictionary dataset and SQLite, so it does not need a separate runtime package. The Windows resource compiler from the Visual Studio C++ workload is used to embed the app icon and version information.
 
-## Licensing
+## License
 
-The bundled English-Persian Dictionary dataset is MIT licensed; its license is in `data/English-Persian-Dictionary-LICENSE.txt`. WordGlass itself does not yet declare a source-code license. Choose and add a root `LICENSE` file before inviting reuse or contributions; the dataset license does not license the application's code.
+LingoLumia source code is licensed under GNU General Public License v2 only; see [LICENSE](LICENSE). The bundled English-Persian Dictionary dataset has its own MIT license at `data/English-Persian-Dictionary-LICENSE.txt`.

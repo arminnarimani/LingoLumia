@@ -12,6 +12,7 @@ dictionary-last-check.txt
 /dist/*.msi
 /dist/*.zip
 /dist/SHA256SUMS.txt
+LingoLumia-windows-installer.zip
 
 # Editor and OS files
 .vscode/

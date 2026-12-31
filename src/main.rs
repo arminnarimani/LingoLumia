@@ -1,4 +1,4 @@
-﻿#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod database;
 mod capture;
@@ -20,22 +20,23 @@ use windows::{
         System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD},
         System::Ole::OleFlushClipboard,
         UI::Input::KeyboardAndMouse::{EnableWindow, RegisterHotKey, TrackMouseEvent, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, TME_LEAVE, TRACKMOUSEEVENT, VK_SPACE},
-        UI::Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW},
+        UI::Shell::{Shell_NotifyIconW, ShellExecuteW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW},
         UI::Controls::DRAWITEMSTRUCT,
         UI::WindowsAndMessaging::{*, HCURSOR, HMENU},
     },
 };
 
-const FLOAT_CLASS: windows::core::PCWSTR = w!("WordGlassFloatingWindow");
-const SEARCH_CLASS: windows::core::PCWSTR = w!("WordGlassSearchWindow");
-const SETTINGS_CLASS: windows::core::PCWSTR = w!("WordGlassSettingsWindow");
+const FLOAT_CLASS: windows::core::PCWSTR = w!("LingoLumiaFloatingWindow");
+const SEARCH_CLASS: windows::core::PCWSTR = w!("LingoLumiaSearchWindow");
+const POPUP_CLASS: windows::core::PCWSTR = w!("LingoLumiaTranslationPopup");
+const SETTINGS_CLASS: windows::core::PCWSTR = w!("LingoLumiaSettingsWindow");
 const SEARCH_INPUT: usize = 101;
 const SEARCH_BUTTON: usize = 102;
 const SETTINGS_BUTTON: usize = 103;
 const SEARCH_RESULT: usize = 104;
-const SEARCH_EXIT: usize = 105;
 const SEARCH_COPY: usize = 106;
 const SEARCH_HOTKEY_LABEL: usize = 107;
+const MAIN_LOGO: usize = 108;
 const CHECK_UPDATES_BUTTON: usize = 201;
 const SETTINGS_SIZE: usize = 202;
 const SETTINGS_OPACITY: usize = 203;
@@ -56,6 +57,22 @@ const SETTINGS_ABOUT: usize = 217;
 const SETTINGS_FONT_SIZE: usize = 218;
 const SETTINGS_GENERAL_LABEL: usize = 219;
 const SETTINGS_APPEARANCE_LABEL: usize = 220;
+const SETTINGS_TAB_GENERAL: usize = 230;
+const SETTINGS_TAB_APPEARANCE: usize = 231;
+const SETTINGS_TAB_ABOUT: usize = 232;
+const SETTINGS_SITE_LINK: usize = 233;
+const SETTINGS_GENERAL_HOTKEY_LABEL: usize = 3001;
+const SETTINGS_GENERAL_CAPTURE_LABEL: usize = 3002;
+const SETTINGS_APPEARANCE_SIZE_LABEL: usize = 3101;
+const SETTINGS_APPEARANCE_COLOR_LABEL: usize = 3102;
+const SETTINGS_APPEARANCE_FONT_LABEL: usize = 3103;
+const SETTINGS_APPEARANCE_THEME_LABEL: usize = 3104;
+const SETTINGS_APPEARANCE_STYLE_LABEL: usize = 3105;
+const SETTINGS_APPEARANCE_SHAPE_LABEL: usize = 3106;
+const SETTINGS_ABOUT_VERSION_LABEL: usize = 3201;
+const SETTINGS_ABOUT_CREATOR_LABEL: usize = 3202;
+const SETTINGS_ABOUT_DICTIONARY_LABEL: usize = 3203;
+static SETTINGS_TAB_CURRENT: AtomicIsize = AtomicIsize::new(SETTINGS_TAB_GENERAL as isize);
 const TRANSLATE_HOTKEY: i32 = 301;
 const SELECTION_TIMER: usize = 401;
 const WM_TRAY_CALLBACK: u32 = WM_APP + 41;
@@ -65,15 +82,19 @@ const TRAY_EXIT: usize = 502;
 const SELECTION_GRACE_MS: u128 = 1800;
 const WM_MOUSELEAVE_LOCAL: u32 = 0x02A3;
 const SS_LEFT: WINDOW_STYLE = WINDOW_STYLE(0);
+const SS_RIGHT_LOCAL: WINDOW_STYLE = WINDOW_STYLE(2);
+const SS_ICON_LOCAL: WINDOW_STYLE = WINDOW_STYLE(3);
 const BS_PUSHBUTTON: WINDOW_STYLE = WINDOW_STYLE(11);
 const BS_AUTOCHECKBOX_LOCAL: WINDOW_STYLE = WINDOW_STYLE(3);
 const CBS_DROPDOWNLIST_LOCAL: WINDOW_STYLE = WINDOW_STYLE(3);
 const ES_AUTOHSCROLL: WINDOW_STYLE = WINDOW_STYLE(128);
+const ES_RIGHT_LOCAL: WINDOW_STYLE = WINDOW_STYLE(2);
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static SETTINGS: OnceLock<Mutex<settings::Settings>> = OnceLock::new();
 static UI_FONT: AtomicIsize = AtomicIsize::new(0);
 static EDIT_BRUSH: AtomicIsize = AtomicIsize::new(0);
 static ACTIVE_SEARCH: AtomicIsize = AtomicIsize::new(0);
+static ACTIVE_POPUP: AtomicIsize = AtomicIsize::new(0);
 static HOTKEY_MODS: AtomicIsize = AtomicIsize::new(0);
 static HOTKEY_KEY: AtomicIsize = AtomicIsize::new(0);
 static APP_ICON: AtomicIsize = AtomicIsize::new(0);
@@ -100,12 +121,12 @@ fn main() -> windows::core::Result<()> {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        let data_dir = base.join("WordGlass");
+        let data_dir = base.join("LingoLumia");
         match database::ensure_database(&data_dir) {
             Ok(_) => { let _ = DATA_DIR.set(data_dir.clone()); }
             Err(error) => {
                 let message = wide(&format!("ساخت دیتابیس محلی ناموفق بود: {error}"));
-                let _ = MessageBoxW(None, PCWSTR(message.as_ptr()), w!("WordGlass"), MB_ICONERROR | MB_OK);
+                let _ = MessageBoxW(None, PCWSTR(message.as_ptr()), w!("LingoLumia"), MB_ICONERROR | MB_OK);
                 return Ok(());
             }
         }
@@ -115,7 +136,7 @@ fn main() -> windows::core::Result<()> {
             "v3.1.0",
         ) {
             let message = wide(&format!("واژه‌نامهٔ کامل بارگذاری نشد؛ نسخهٔ نمونه فعال می‌ماند.\n{error}"));
-            let _ = MessageBoxW(None, PCWSTR(message.as_ptr()), w!("WordGlass"), MB_ICONWARNING | MB_OK);
+            let _ = MessageBoxW(None, PCWSTR(message.as_ptr()), w!("LingoLumia"), MB_ICONWARNING | MB_OK);
         }
         if dictionary_update::should_check_automatically(&data_dir) {
             dictionary_update::mark_check_attempt(&data_dir);
@@ -133,10 +154,11 @@ fn main() -> windows::core::Result<()> {
         APP_ICON.store(create_logo_icon().0 as isize, Ordering::Relaxed);
         register_class(instance, cursor, FLOAT_CLASS, Some(float_proc));
         register_class(instance, cursor, SEARCH_CLASS, Some(search_proc_ui));
+        register_class(instance, cursor, POPUP_CLASS, Some(translation_popup_proc));
         register_class(instance, cursor, SETTINGS_CLASS, Some(settings_proc_ui));
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-            FLOAT_CLASS, w!("WordGlass"), WS_POPUP,
+            FLOAT_CLASS, w!("LingoLumia"), WS_POPUP,
             config.x, config.y, config.size, config.size, None, None, Some(instance), None,
         )?;
         add_tray_icon(hwnd);
@@ -148,11 +170,11 @@ fn main() -> windows::core::Result<()> {
         let hotkey_ready = RegisterHotKey(Some(hwnd), TRANSLATE_HOTKEY, mods | MOD_NOREPEAT, key).is_ok();
         if !hotkey_ready {
             let message = wide("میانبر Ctrl+Shift+Space در دسترس نیست؛ آیکون شناور و ورودی دستی همچنان قابل استفاده‌اند.");
-            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("WordGlass"), MB_ICONINFORMATION | MB_OK);
+            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("LingoLumia"), MB_ICONINFORMATION | MB_OK);
         }
         apply_glass(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        open_search_for_text(hwnd, None, Some("واژه‌نامه آماده است؛ یک واژه وارد کن یا متن را انتخاب و Ctrl+Shift+Space را بزن."));
+        open_main_window(hwnd);
 
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).into() {
@@ -179,46 +201,9 @@ unsafe fn register_class(
 
 fn create_logo_icon() -> HICON {
     unsafe {
-        let screen = GetDC(None);
-        if screen.0.is_null() { return LoadIconW(None, IDI_APPLICATION).unwrap_or_default(); }
-        let dc = CreateCompatibleDC(Some(screen));
-        let bitmap = CreateCompatibleBitmap(screen, 32, 32);
-        if dc.0.is_null() || bitmap.0.is_null() {
-            let _ = ReleaseDC(None, screen);
-            return LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
-        }
-        let old_bitmap = SelectObject(dc, bitmap.into());
-        let tile = CreateSolidBrush(COLORREF(to_colorref(0x25222C)));
-        let accent = CreatePen(PS_SOLID, 2, COLORREF(to_colorref(0xB9A7FF)));
-        let old_brush = SelectObject(dc, tile.into());
-        let old_pen = SelectObject(dc, accent.into());
-        let _ = RoundRect(dc, 1, 1, 31, 31, 10, 10);
-        let _ = SelectObject(dc, old_brush);
-        let _ = SelectObject(dc, old_pen);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, COLORREF(to_colorref(0xF5EFFF)));
-        let face = wide("Segoe UI Symbol");
-        let font = CreateFontW(20, 0, 0, 0, FW_SEMIBOLD.0 as i32, 0, 0, 0, DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-            (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(face.as_ptr()));
-        let old_font = SelectObject(dc, font.into());
-        let mut mark = wide("↔");
-        let mut rect = RECT { left: 2, top: 1, right: 30, bottom: 30 };
-        let _ = DrawTextW(dc, &mut mark, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        let _ = SelectObject(dc, old_font);
-        let _ = SelectObject(dc, old_bitmap);
-        let _ = DeleteObject(font.into());
-        let _ = DeleteObject(tile.into());
-        let _ = DeleteObject(accent.into());
-        let mask_bits = [0u8; 128];
-        let mask = CreateBitmap(32, 32, 1, 1, Some(mask_bits.as_ptr().cast()));
-        let icon = CreateIconIndirect(&ICONINFO { fIcon: true.into(), hbmMask: mask, hbmColor: bitmap, ..Default::default() })
-            .unwrap_or_else(|_| LoadIconW(None, IDI_APPLICATION).unwrap_or_default());
-        let _ = DeleteObject(mask.into());
-        let _ = DeleteObject(bitmap.into());
-        let _ = DeleteDC(dc);
-        let _ = ReleaseDC(None, screen);
-        icon
+        let instance = GetModuleHandleW(None).unwrap_or_default();
+        LoadIconW(Some(instance.into()), PCWSTR(1 as *const u16))
+            .unwrap_or_else(|_| LoadIconW(None, IDI_APPLICATION).unwrap_or_default())
     }
 }
 
@@ -230,7 +215,7 @@ unsafe fn add_tray_icon(hwnd: HWND) {
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data.uCallbackMessage = WM_TRAY_CALLBACK;
     data.hIcon = HICON(APP_ICON.load(Ordering::Relaxed) as *mut _);
-    let tip = wide("WordGlass - ترجمهٔ انتخاب‌شده");
+    let tip = wide("LingoLumia - ترجمهٔ انتخاب‌شده");
     let count = tip.len().min(data.szTip.len());
     data.szTip[..count].copy_from_slice(&tip[..count]);
     let _ = Shell_NotifyIconW(NIM_ADD, &data);
@@ -248,7 +233,7 @@ unsafe fn remove_tray_icon(hwnd: HWND) {
 
 unsafe fn show_tray_menu(hwnd: HWND) {
     let Ok(menu) = CreatePopupMenu() else { return; };
-    let _ = AppendMenuW(menu, MF_STRING, TRAY_OPEN, w!("باز کردن WordGlass"));
+    let _ = AppendMenuW(menu, MF_STRING, TRAY_OPEN, w!("باز کردن LingoLumia"));
     let _ = AppendMenuW(menu, MF_STRING, TRAY_EXIT, w!("خروج کامل"));
     let mut cursor = POINT::default();
     let _ = GetCursorPos(&mut cursor);
@@ -257,7 +242,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         cursor.x, cursor.y, Some(0), hwnd, None).0 as usize;
     let _ = DestroyMenu(menu);
     match command {
-        TRAY_OPEN => open_search_for_text(hwnd, None, Some("یک واژه وارد کن یا متن را انتخاب و Ctrl+Shift+Space را بزن.")),
+        TRAY_OPEN => open_main_window(hwnd),
         TRAY_EXIT => { let _ = DestroyWindow(hwnd); },
         _ => {}
     }
@@ -316,10 +301,10 @@ unsafe extern "system" fn float_proc(hwnd: HWND, message: u32, wparam: WPARAM, l
                 if (cursor.x - drag.cursor_x).abs() > 4 || (cursor.y - drag.cursor_y).abs() > 4 {
                     persist_badge_position(hwnd);
                 } else {
-                    open_search_for_selection(hwnd);
+                    open_translation_popup_for_selection(hwnd);
                 }
             } else {
-                open_search_for_selection(hwnd);
+                open_translation_popup_for_selection(hwnd);
             }
             LRESULT(0)
         }
@@ -327,9 +312,9 @@ unsafe extern "system" fn float_proc(hwnd: HWND, message: u32, wparam: WPARAM, l
             match read_selection_for_action(hwnd) {
                 Ok(text) => {
                     cache_selection(&text);
-                    open_search_for_text(hwnd, Some(&text), None);
+                    open_translation_popup(hwnd, &text);
                 }
-                Err(error) => open_search_for_text(hwnd, None, Some(error.message())),
+                Err(error) => open_main_window_with_message(hwnd, error.message()),
             }
             LRESULT(0)
         }
@@ -338,11 +323,10 @@ unsafe extern "system" fn float_proc(hwnd: HWND, message: u32, wparam: WPARAM, l
             LRESULT(0)
         }
         WM_TRAY_CALLBACK if lparam.0 as u32 == WM_LBUTTONUP || lparam.0 as u32 == WM_LBUTTONDBLCLK => {
-            open_search_for_text(hwnd, None, Some("یک واژه وارد کن یا متن را انتخاب و Ctrl+Shift+Space را بزن."));
+            open_main_window(hwnd);
             LRESULT(0)
         }
         WM_TRAY_CALLBACK if lparam.0 as u32 == WM_RBUTTONUP => { show_tray_menu(hwnd); LRESULT(0) }
-        WM_RBUTTONUP => { show_tray_menu(hwnd); LRESULT(0) }
         WM_ERASEBKGND => LRESULT(1),
         WM_DESTROY => { let _ = OleFlushClipboard(); remove_tray_icon(hwnd); PostQuitMessage(0); LRESULT(0) }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
@@ -352,7 +336,7 @@ unsafe extern "system" fn float_proc(hwnd: HWND, message: u32, wparam: WPARAM, l
 unsafe extern "system" fn search_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_CREATE => {
-            add_control(hwnd, w!("STATIC"), w!("WordGlass  |  \u{062c}\u{0633}\u{062a}\u{062c}\u{0648}\u{06cc} \u{0622}\u{0641}\u{0644}\u{0627}\u{06cc}\u{0646}"), 18, 14, 385, 26, 0, SS_LEFT);
+            add_control(hwnd, w!("STATIC"), w!("LingoLumia  |  \u{062c}\u{0633}\u{062a}\u{062c}\u{0648}\u{06cc} \u{0622}\u{0641}\u{0644}\u{0627}\u{06cc}\u{0646}"), 18, 14, 385, 26, 0, SS_LEFT);
             add_control(hwnd, w!("EDIT"), w!(""), 18, 48, 270, 30, SEARCH_INPUT, ES_AUTOHSCROLL | WS_BORDER);
             add_control(hwnd, w!("BUTTON"), w!("\u{062a}\u{0631}\u{062c}\u{0645}\u{0647}"), 300, 48, 100, 30, SEARCH_BUTTON, BS_PUSHBUTTON);
             add_control(hwnd, w!("BUTTON"), w!("\u{062a}\u{0646}\u{0638}\u{06cc}\u{0645}\u{0627}\u{062a}"), 18, 88, 100, 28, SETTINGS_BUTTON, BS_PUSHBUTTON);
@@ -373,22 +357,22 @@ unsafe extern "system" fn search_proc_ui(hwnd: HWND, message: u32, wparam: WPARA
     match message {
         WM_CREATE => {
             let config = current_settings();
-            add_control(hwnd, w!("STATIC"), w!("A↔ا   WordGlass  |  جست‌وجوی آفلاین"), 26, 20, 405, 30, 0, SS_LEFT);
+            let logo = add_control(hwnd, w!("STATIC"), w!(""), 24, 17, 34, 34, MAIN_LOGO, SS_ICON_LOCAL);
+            let _ = SendMessageW(logo, 0x0172, Some(WPARAM(1)), Some(LPARAM(APP_ICON.load(Ordering::Relaxed))));
+            add_control(hwnd, w!("STATIC"), w!("LingoLumia  |  جست‌وجوی آفلاین"), 64, 20, 360, 30, 0, SS_LEFT);
             add_control(hwnd, w!("BUTTON"), w!("⚙"), 438, 16, 36, 34, SETTINGS_BUTTON, BS_PUSHBUTTON | WS_TABSTOP);
-            add_control(hwnd, w!("EDIT"), w!(""), 26, 62, 326, 36, SEARCH_INPUT, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("EDIT"), w!(""), 26, 62, 326, 36, SEARCH_INPUT, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
             add_control(hwnd, w!("BUTTON"), w!("ترجمه"), 366, 62, 108, 36, SEARCH_BUTTON, BS_PUSHBUTTON | WS_TABSTOP);
             add_control(hwnd, w!("BUTTON"), w!("کپی نتیجه"), 26, 111, 112, 32, SEARCH_COPY, BS_PUSHBUTTON | WS_TABSTOP);
-            add_control(hwnd, w!("STATIC"), w!(""), 150, 116, 320, 24, SEARCH_HOTKEY_LABEL, SS_LEFT);
+            add_control(hwnd, w!("STATIC"), w!(""), 150, 116, 320, 24, SEARCH_HOTKEY_LABEL, SS_RIGHT_LOCAL);
             set_control_text(hwnd, SEARCH_HOTKEY_LABEL, &format!("میانبر: {}", config.hotkey));
-            add_control(hwnd, w!("STATIC"), w!("یک واژه را وارد کن یا متنی را انتخاب کن؛ ترجمه با واژه‌نامهٔ محلی انجام می‌شود."), 26, 158, 448, 218, SEARCH_RESULT, SS_LEFT);
-            add_control(hwnd, w!("BUTTON"), w!("خروج کامل از برنامه"), 346, 390, 128, 34, SEARCH_EXIT, BS_PUSHBUTTON | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("یک واژه را وارد کن یا متنی را انتخاب کن؛ ترجمه با واژه‌نامهٔ محلی انجام می‌شود."), 26, 158, 448, 218, SEARCH_RESULT, SS_RIGHT_LOCAL);
             LRESULT(0)
         }
         WM_COMMAND => {
             match wparam.0 & 0xffff {
                 SEARCH_BUTTON => run_search(hwnd),
                 SETTINGS_BUTTON => open_settings(hwnd),
-                SEARCH_EXIT => close_application(hwnd),
                 SEARCH_COPY => copy_result_to_clipboard(hwnd),
                 _ => {}
             }
@@ -397,6 +381,20 @@ unsafe extern "system" fn search_proc_ui(hwnd: HWND, message: u32, wparam: WPARA
         WM_DRAWITEM => { draw_button(lparam); LRESULT(1) }
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => control_color(message, wparam),
         WM_ERASEBKGND => paint_window_background(wparam),
+        WM_SIZE => {
+            let width = (lparam.0 as u32 & 0xffff) as i32;
+            let height = ((lparam.0 as u32 >> 16) & 0xffff) as i32;
+            if width > 0 && height > 0 {
+                if let Ok(button) = GetDlgItem(Some(hwnd), SETTINGS_BUTTON as i32) { let _ = MoveWindow(button, width - 68, 16, 42, 36, true); }
+                if let Ok(logo) = GetDlgItem(Some(hwnd), MAIN_LOGO as i32) { let _ = MoveWindow(logo, 24, 17, 34, 34, true); }
+                if let Ok(input) = GetDlgItem(Some(hwnd), SEARCH_INPUT as i32) { let _ = MoveWindow(input, 26, 62, (width - 176).max(180), 38, true); }
+                if let Ok(button) = GetDlgItem(Some(hwnd), SEARCH_BUTTON as i32) { let _ = MoveWindow(button, width - 132, 62, 106, 38, true); }
+                if let Ok(button) = GetDlgItem(Some(hwnd), SEARCH_COPY as i32) { let _ = MoveWindow(button, 26, 112, 126, 34, true); }
+                if let Ok(label) = GetDlgItem(Some(hwnd), SEARCH_HOTKEY_LABEL as i32) { let _ = MoveWindow(label, 168, 116, width - 194, 26, true); }
+                if let Ok(result) = GetDlgItem(Some(hwnd), SEARCH_RESULT as i32) { let _ = MoveWindow(result, 26, 160, width - 52, (height - 190).max(100), true); }
+            }
+            LRESULT(0)
+        }
         WM_CLOSE => { let _ = DestroyWindow(hwnd); LRESULT(0) }
         WM_NCDESTROY => {
             if ACTIVE_SEARCH.load(Ordering::Relaxed) == hwnd.0 as isize { ACTIVE_SEARCH.store(0, Ordering::Relaxed); }
@@ -409,7 +407,7 @@ unsafe extern "system" fn search_proc_ui(hwnd: HWND, message: u32, wparam: WPARA
 unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_CREATE => {
-            add_control(hwnd, w!("STATIC"), w!("WordGlass  |  \u{062a}\u{0646}\u{0638}\u{06cc}\u{0645}\u{0627}\u{062a}"), 18, 14, 385, 28, 0, SS_LEFT);
+            add_control(hwnd, w!("STATIC"), w!("LingoLumia  |  \u{062a}\u{0646}\u{0638}\u{06cc}\u{0645}\u{0627}\u{062a}"), 18, 14, 385, 28, 0, SS_LEFT);
             add_control(hwnd, w!("STATIC"), w!("\u{0641}\u{0631}\u{0647}\u{0646}\u{06af} \u{0622}\u{0641}\u{0644}\u{0627}\u{06cc}\u{0646} \u{0641}\u{0639}\u{0627}\u{0644} \u{0627}\u{0633}\u{062a}."), 18, 54, 390, 28, 0, SS_LEFT);
             add_control(hwnd, w!("STATIC"), w!("\u{0646}\u{0633}\u{062e}\u{0647}: 1  |  \u{0648}\u{0627}\u{0698}\u{0647}\u{200c}\u{0647}\u{0627}\u{06cc} \u{0646}\u{0645}\u{0648}\u{0646}\u{0647}: 20"), 18, 86, 390, 28, 0, SS_LEFT);
             add_control(hwnd, w!("STATIC"), w!("بررسی آنلاین پس از تعیین مخزن انتشارِ ثابت و مورداعتماد فعال می‌شود."), 18, 124, 390, 76, 0, SS_LEFT);
@@ -418,7 +416,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
         }
         WM_COMMAND if (wparam.0 & 0xffff) == CHECK_UPDATES_BUTTON => {
             let message = wide("نشانی مخزن انتشارِ مورداعتماد هنوز برای این نسخه تنظیم نشده است.");
-            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("WordGlass"), MB_ICONINFORMATION | MB_OK);
+            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("LingoLumia"), MB_ICONINFORMATION | MB_OK);
             LRESULT(0)
         }
         WM_CLOSE => { let _ = DestroyWindow(hwnd); LRESULT(0) }
@@ -429,34 +427,44 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
 unsafe extern "system" fn settings_proc_ui(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_CREATE => {
-            add_control(hwnd, w!("STATIC"), w!("WordGlass  |  تنظیمات"), 26, 16, 500, 32, 0, SS_LEFT);
-            add_control(hwnd, w!("STATIC"), w!("تنظیمات اصلی"), 26, 52, 500, 24, SETTINGS_GENERAL_LABEL, SS_LEFT);
-            add_control(hwnd, w!("STATIC"), w!("میانبر سراسری (مثلاً Ctrl+Shift+Space یا Ctrl+Alt+T)"), 26, 80, 320, 25, 0, SS_LEFT);
-            add_control(hwnd, w!("EDIT"), w!(""), 360, 76, 160, 32, SETTINGS_HOTKEY, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
-            add_control(hwnd, w!("BUTTON"), w!("اجرای خودکار با ورود به ویندوز"), 26, 116, 260, 30, SETTINGS_STARTUP, BS_AUTOCHECKBOX_LOCAL | WS_TABSTOP);
-            add_control(hwnd, w!("BUTTON"), w!("ترجمهٔ انگلیسی به فارسی"), 295, 116, 225, 30, SETTINGS_EN_FA, BS_AUTOCHECKBOX_LOCAL | WS_TABSTOP);
-            add_control(hwnd, w!("BUTTON"), w!("ترجمهٔ فارسی به انگلیسی"), 295, 148, 225, 30, SETTINGS_FA_EN, BS_AUTOCHECKBOX_LOCAL | WS_TABSTOP);
-            add_control(hwnd, w!("STATIC"), w!("Appearance  |  ظاهر"), 26, 184, 500, 24, SETTINGS_APPEARANCE_LABEL, SS_LEFT);
-            add_control(hwnd, w!("STATIC"), w!("اندازهٔ نشان / شفافیت٪"), 26, 214, 320, 24, 0, SS_LEFT);
-            add_control(hwnd, w!("EDIT"), w!(""), 360, 210, 76, 30, SETTINGS_SIZE, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
-            add_control(hwnd, w!("EDIT"), w!(""), 444, 210, 76, 30, SETTINGS_OPACITY, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
-            add_control(hwnd, w!("STATIC"), w!("رنگ تأکید / متن / پس‌زمینه (#RRGGBB)"), 26, 250, 320, 24, 0, SS_LEFT);
-            add_control(hwnd, w!("EDIT"), w!(""), 360, 246, 76, 30, SETTINGS_COLOR, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
-            add_control(hwnd, w!("EDIT"), w!(""), 444, 246, 76, 30, SETTINGS_TEXT_COLOR, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
-            add_control(hwnd, w!("EDIT"), w!(""), 360, 280, 160, 30, SETTINGS_BACKGROUND, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
-            add_control(hwnd, w!("STATIC"), w!("فونت / اندازهٔ فونت"), 26, 314, 320, 24, 0, SS_LEFT);
-            add_control(hwnd, w!("EDIT"), w!(""), 360, 310, 100, 30, SETTINGS_FONT, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
-            add_control(hwnd, w!("EDIT"), w!(""), 470, 310, 50, 30, SETTINGS_FONT_SIZE, ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP);
-            add_control(hwnd, w!("STATIC"), w!("تم سیستم / روشن / تیره؛ مدل Liquid Glass، Soft یا Classic؛ شکل Round یا Circle"), 26, 350, 320, 42, 0, SS_LEFT);
-            add_control(hwnd, w!("COMBOBOX"), w!(""), 360, 350, 160, 180, SETTINGS_THEME, CBS_DROPDOWNLIST_LOCAL | WS_VSCROLL | WS_TABSTOP);
-            add_control(hwnd, w!("COMBOBOX"), w!(""), 360, 386, 160, 180, SETTINGS_STYLE, CBS_DROPDOWNLIST_LOCAL | WS_VSCROLL | WS_TABSTOP);
-            add_control(hwnd, w!("COMBOBOX"), w!(""), 360, 422, 160, 180, SETTINGS_SHAPE, CBS_DROPDOWNLIST_LOCAL | WS_VSCROLL | WS_TABSTOP);
-            add_control(hwnd, w!("STATIC"), w!("ظاهر نشان را با کشیدن آن عوض کن؛ نزدیک لبهٔ صفحه می‌چسبد."), 26, 456, 500, 26, 0, SS_LEFT);
-            add_control(hwnd, w!("STATIC"), w!("About  |  درباره"), 26, 492, 500, 24, SETTINGS_ABOUT, SS_LEFT);
-            add_control(hwnd, w!("STATIC"), w!("نسخهٔ 0.1.0   •   سازنده: Armin Narimani   •   arminnarimani.ir"), 26, 520, 500, 28, 0, SS_LEFT);
-            add_control(hwnd, w!("BUTTON"), w!("ذخیرهٔ تنظیمات"), 26, 562, 160, 36, SETTINGS_SAVE, BS_PUSHBUTTON | WS_TABSTOP);
-            add_control(hwnd, w!("BUTTON"), w!("به‌روزرسانی واژه‌نامه"), 196, 562, 180, 36, CHECK_UPDATES_BUTTON, BS_PUSHBUTTON | WS_TABSTOP);
-            add_control(hwnd, w!("STATIC"), w!("به‌روزرسانی خودکار هر هفته بررسی می‌شود."), 26, 612, 500, 28, SETTINGS_STATUS, SS_LEFT);
+            add_control(hwnd, w!("STATIC"), w!("LingoLumia  |  تنظیمات"), 30, 18, 520, 32, 0, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("BUTTON"), w!("عمومی"), 30, 62, 165, 42, SETTINGS_TAB_GENERAL, BS_PUSHBUTTON | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("ظاهر"), 205, 62, 165, 42, SETTINGS_TAB_APPEARANCE, BS_PUSHBUTTON | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("درباره"), 380, 62, 165, 42, SETTINGS_TAB_ABOUT, BS_PUSHBUTTON | WS_TABSTOP);
+
+            add_control(hwnd, w!("STATIC"), w!("میانبر سراسری"), 300, 136, 245, 28, SETTINGS_GENERAL_HOTKEY_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("EDIT"), w!(""), 45, 132, 215, 34, SETTINGS_HOTKEY, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("اجرای خودکار با ورود به ویندوز"), 280, 194, 265, 34, SETTINGS_STARTUP, BS_AUTOCHECKBOX_LOCAL | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("ترجمهٔ انگلیسی به فارسی"), 280, 248, 265, 34, SETTINGS_EN_FA, BS_AUTOCHECKBOX_LOCAL | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("ترجمهٔ فارسی به انگلیسی"), 280, 294, 265, 34, SETTINGS_FA_EN, BS_AUTOCHECKBOX_LOCAL | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("برای ترجمه، متن را انتخاب کن و میانبر را بزن؛ مقدار پیش‌فرض Ctrl+Shift+Space است."), 45, 368, 500, 52, SETTINGS_GENERAL_CAPTURE_LABEL, SS_RIGHT_LOCAL);
+
+            add_control(hwnd, w!("STATIC"), w!("اندازهٔ نشان و شفافیت (%)"), 300, 132, 245, 28, SETTINGS_APPEARANCE_SIZE_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("EDIT"), w!(""), 45, 128, 88, 34, SETTINGS_SIZE, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("EDIT"), w!(""), 145, 128, 88, 34, SETTINGS_OPACITY, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("رنگ تأکید، متن و پس‌زمینه به ترتیب (#RRGGBB)"), 280, 182, 265, 28, SETTINGS_APPEARANCE_COLOR_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("EDIT"), w!(""), 45, 178, 88, 34, SETTINGS_COLOR, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("EDIT"), w!(""), 145, 178, 88, 34, SETTINGS_TEXT_COLOR, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("EDIT"), w!(""), 245, 178, 88, 34, SETTINGS_BACKGROUND, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("فونت و اندازه"), 300, 232, 245, 28, SETTINGS_APPEARANCE_FONT_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("EDIT"), w!(""), 45, 228, 155, 34, SETTINGS_FONT, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("EDIT"), w!(""), 210, 228, 80, 34, SETTINGS_FONT_SIZE, ES_AUTOHSCROLL | ES_RIGHT_LOCAL | WS_BORDER | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("پوسته"), 300, 286, 245, 28, SETTINGS_APPEARANCE_THEME_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("COMBOBOX"), w!(""), 45, 282, 245, 160, SETTINGS_THEME, CBS_DROPDOWNLIST_LOCAL | WS_VSCROLL | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("مدل پنجره"), 300, 340, 245, 28, SETTINGS_APPEARANCE_STYLE_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("COMBOBOX"), w!(""), 45, 336, 245, 160, SETTINGS_STYLE, CBS_DROPDOWNLIST_LOCAL | WS_VSCROLL | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("شکل آیکون شناور"), 300, 394, 245, 28, SETTINGS_APPEARANCE_SHAPE_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("COMBOBOX"), w!(""), 45, 390, 245, 160, SETTINGS_SHAPE, CBS_DROPDOWNLIST_LOCAL | WS_VSCROLL | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("نشان شناور را می‌توانی جابه‌جا کنی؛ کنار لبهٔ صفحه می‌چسبد."), 45, 448, 500, 34, 3107, SS_RIGHT_LOCAL);
+
+            add_control(hwnd, w!("STATIC"), w!("LingoLumia v1.0.1"), 45, 142, 500, 42, SETTINGS_ABOUT_VERSION_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("STATIC"), w!("سازنده: Armin Narimani"), 45, 200, 500, 36, SETTINGS_ABOUT_CREATOR_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("BUTTON"), w!("arminnarimani.ir  ↗"), 315, 252, 230, 42, SETTINGS_SITE_LINK, BS_PUSHBUTTON | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!("واژه‌نامهٔ انگلیسی به فارسی به‌صورت آفلاین در برنامه است."), 45, 328, 500, 52, SETTINGS_ABOUT_DICTIONARY_LABEL, SS_RIGHT_LOCAL);
+
+            add_control(hwnd, w!("BUTTON"), w!("ذخیرهٔ تنظیمات"), 370, 532, 175, 40, SETTINGS_SAVE, BS_PUSHBUTTON | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("به‌روزرسانی واژه‌نامه"), 180, 532, 180, 40, CHECK_UPDATES_BUTTON, BS_PUSHBUTTON | WS_TABSTOP);
+            add_control(hwnd, w!("STATIC"), w!(""), 30, 584, 515, 30, SETTINGS_STATUS, SS_RIGHT_LOCAL);
             let config = current_settings();
             set_control_text(hwnd, SETTINGS_SIZE, &config.size.to_string());
             set_control_text(hwnd, SETTINGS_OPACITY, &config.opacity.to_string());
@@ -472,6 +480,14 @@ unsafe extern "system" fn settings_proc_ui(hwnd: HWND, message: u32, wparam: WPA
             for (id, value) in [(SETTINGS_STARTUP, config.startup), (SETTINGS_EN_FA, config.en_fa), (SETTINGS_FA_EN, config.fa_en)] {
                 if let Ok(control) = GetDlgItem(Some(hwnd), id as i32) { let _ = SendMessageW(control, 0x00F1, Some(WPARAM(if value { 1 } else { 0 })), Some(LPARAM(0))); }
             }
+            select_settings_tab(hwnd, SETTINGS_TAB_GENERAL);
+            LRESULT(0)
+        }
+        WM_COMMAND if (wparam.0 & 0xffff) == SETTINGS_TAB_GENERAL => { select_settings_tab(hwnd, SETTINGS_TAB_GENERAL); LRESULT(0) }
+        WM_COMMAND if (wparam.0 & 0xffff) == SETTINGS_TAB_APPEARANCE => { select_settings_tab(hwnd, SETTINGS_TAB_APPEARANCE); LRESULT(0) }
+        WM_COMMAND if (wparam.0 & 0xffff) == SETTINGS_TAB_ABOUT => { select_settings_tab(hwnd, SETTINGS_TAB_ABOUT); LRESULT(0) }
+        WM_COMMAND if (wparam.0 & 0xffff) == SETTINGS_SITE_LINK => {
+            let _ = ShellExecuteW(Some(hwnd), w!("open"), w!("https://arminnarimani.ir"), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
             LRESULT(0)
         }
         WM_COMMAND if (wparam.0 & 0xffff) == SETTINGS_SAVE => { save_settings_from_ui(hwnd); LRESULT(0) }
@@ -492,6 +508,30 @@ unsafe extern "system" fn settings_proc_ui(hwnd: HWND, message: u32, wparam: WPA
         WM_CLOSE => { let _ = DestroyWindow(hwnd); LRESULT(0) }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
     }
+}
+
+unsafe fn select_settings_tab(hwnd: HWND, tab: usize) {
+    SETTINGS_TAB_CURRENT.store(tab as isize, Ordering::Relaxed);
+    let mut child = GetWindow(hwnd, GW_CHILD).unwrap_or_default();
+    while !child.0.is_null() {
+        let id = GetDlgCtrlID(child) as usize;
+        let visible = match id {
+            SETTINGS_TAB_GENERAL | SETTINGS_TAB_APPEARANCE | SETTINGS_TAB_ABOUT => true,
+            SETTINGS_HOTKEY | SETTINGS_STARTUP | SETTINGS_EN_FA | SETTINGS_FA_EN
+            | SETTINGS_GENERAL_HOTKEY_LABEL | SETTINGS_GENERAL_CAPTURE_LABEL => tab == SETTINGS_TAB_GENERAL,
+            SETTINGS_SIZE | SETTINGS_OPACITY | SETTINGS_COLOR | SETTINGS_TEXT_COLOR | SETTINGS_BACKGROUND
+            | SETTINGS_FONT | SETTINGS_FONT_SIZE | SETTINGS_THEME | SETTINGS_STYLE | SETTINGS_SHAPE
+            | SETTINGS_APPEARANCE_SIZE_LABEL | SETTINGS_APPEARANCE_COLOR_LABEL | SETTINGS_APPEARANCE_FONT_LABEL
+            | SETTINGS_APPEARANCE_THEME_LABEL | SETTINGS_APPEARANCE_STYLE_LABEL | SETTINGS_APPEARANCE_SHAPE_LABEL
+            | 3107 => tab == SETTINGS_TAB_APPEARANCE,
+            SETTINGS_ABOUT_VERSION_LABEL | SETTINGS_ABOUT_CREATOR_LABEL | SETTINGS_ABOUT_DICTIONARY_LABEL
+            | SETTINGS_SITE_LINK => tab == SETTINGS_TAB_ABOUT,
+            _ => true,
+        };
+        let _ = ShowWindow(child, if visible { SW_SHOW } else { SW_HIDE });
+        child = GetWindow(child, GW_HWNDNEXT).unwrap_or_default();
+    }
+    let _ = InvalidateRect(Some(hwnd), None, true);
 }
 
 unsafe fn add_control(parent: HWND, class: PCWSTR, title: PCWSTR, x: i32, y: i32, width: i32, height: i32, id: usize, extra_style: WINDOW_STYLE) -> HWND {
@@ -519,7 +559,7 @@ unsafe fn open_search(x: i32, y: i32, owner: HWND, initial: Option<&str>, status
         return;
     }
     let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
-    if let Ok(hwnd) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, SEARCH_CLASS, w!("WordGlass"),
+    if let Ok(hwnd) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, SEARCH_CLASS, w!("LingoLumia"),
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, 500, 450, Some(owner), None, Some(instance), None) {
         ACTIVE_SEARCH.store(hwnd.0 as isize, Ordering::Relaxed);
         apply_glass(hwnd);
@@ -539,6 +579,100 @@ unsafe fn open_search_for_text(owner: HWND, initial: Option<&str>, status: Optio
     let _ = GetWindowRect(owner, &mut rect);
     let (x, y) = popup_position(&rect, 500, 450);
     open_search(x, y, owner, initial, status);
+}
+
+unsafe fn open_main_window(_owner: HWND) {
+    let active = HWND(ACTIVE_SEARCH.load(Ordering::Relaxed) as *mut _);
+    if !active.0.is_null() && IsWindow(Some(active)).as_bool() {
+        let _ = ShowWindow(active, SW_RESTORE);
+        let _ = SetForegroundWindow(active);
+        return;
+    }
+    let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+    if let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), SEARCH_CLASS, w!("LingoLumia"),
+        WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 660, 520,
+        None, None, Some(instance), None) {
+        ACTIVE_SEARCH.store(hwnd.0 as isize, Ordering::Relaxed);
+        apply_glass(hwnd);
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+unsafe fn open_main_window_with_message(owner: HWND, message: &str) {
+    open_main_window(owner);
+    let active = HWND(ACTIVE_SEARCH.load(Ordering::Relaxed) as *mut _);
+    if !active.0.is_null() { set_control_text(active, SEARCH_RESULT, message); }
+}
+
+unsafe fn open_translation_popup_for_selection(owner: HWND) {
+    match read_selection_for_action(owner) {
+        Ok(text) => { cache_selection(&text); open_translation_popup(owner, &text); }
+        Err(error) => if let Some(text) = cached_selection() {
+            open_translation_popup(owner, &text);
+        } else {
+            open_main_window_with_message(owner, error.message());
+        },
+    }
+}
+
+unsafe fn open_translation_popup(owner: HWND, text: &str) {
+    let existing = HWND(ACTIVE_POPUP.load(Ordering::Relaxed) as *mut _);
+    if !existing.0.is_null() && IsWindow(Some(existing)).as_bool() { let _ = DestroyWindow(existing); }
+    let mut anchor = RECT::default();
+    let _ = GetWindowRect(owner, &mut anchor);
+    let (x, y) = popup_position(&anchor, 360, 245);
+    let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+    if let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), POPUP_CLASS, w!("LingoLumia"),
+        WS_POPUP | WS_CAPTION | WS_SYSMENU, x, y, 380, 290, Some(owner), None, Some(instance), None) {
+        ACTIVE_POPUP.store(hwnd.0 as isize, Ordering::Relaxed);
+        set_control_text(hwnd, 110, text.trim());
+        let query = text.split_whitespace().next().unwrap_or(text).trim_matches(|c: char| !c.is_alphanumeric());
+        let path = DATA_DIR.get().map(|dir| database::database_path(dir));
+        let entries = path.and_then(|path| database::search(&path, query).ok()).unwrap_or_default();
+        let meaning = entries.first().map(|entry| entry.meaning.clone()).unwrap_or_else(|| "ترجمه‌ای در واژه‌نامه پیدا نشد.".into());
+        let details = entries.first().map(|entry| {
+            let pronunciation = entry.pronunciation.as_deref().map(|v| format!("تلفظ: /{v}/")).unwrap_or_else(|| "تلفظ: موجود نیست".into());
+            let synonyms = entry.synonyms.as_deref().map(|v| format!("مترادف: {v}")).unwrap_or_else(|| "مترادف: موجود نیست".into());
+            format!("{pronunciation}\n{synonyms}\nنمونه: «{}» یعنی «{}». ", entry.headword, entry.meaning)
+        }).unwrap_or_else(|| "تلفظ و مترادف: موجود نیست\nمثال: در واژه‌نامهٔ فعلی ثبت نشده است.".into());
+        set_control_text(hwnd, 111, &meaning);
+        set_control_text(hwnd, 112, &details);
+        apply_glass(hwnd);
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+unsafe extern "system" fn translation_popup_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match message {
+        WM_CREATE => {
+            add_control(hwnd, w!("STATIC"), w!(""), 18, 16, 340, 32, 110, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("STATIC"), w!(""), 18, 54, 340, 62, 111, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("STATIC"), w!(""), 18, 122, 340, 82, 112, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("BUTTON"), w!("کپی ترجمه"), 18, 214, 118, 34, SEARCH_COPY, BS_PUSHBUTTON | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("⚙"), 310, 214, 48, 34, SETTINGS_BUTTON, BS_PUSHBUTTON | WS_TABSTOP);
+            LRESULT(0)
+        }
+        WM_COMMAND => match wparam.0 & 0xffff {
+            SEARCH_COPY => {
+                let text = get_control_text(hwnd, 111);
+                let _ = capture::write_clipboard_text(hwnd, &text);
+                LRESULT(0)
+            }
+            SETTINGS_BUTTON => { open_settings(hwnd); LRESULT(0) }
+            _ => LRESULT(0),
+        },
+        WM_ACTIVATE if (wparam.0 & 0xffff) == 0 => { let _ = DestroyWindow(hwnd); LRESULT(0) }
+        WM_DRAWITEM => { draw_button(lparam); LRESULT(1) }
+        WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => control_color(message, wparam),
+        WM_ERASEBKGND => paint_window_background(wparam),
+        WM_NCDESTROY => {
+            if ACTIVE_POPUP.load(Ordering::Relaxed) == hwnd.0 as isize { ACTIVE_POPUP.store(0, Ordering::Relaxed); }
+            DefWindowProcW(hwnd, message, wparam, lparam)
+        }
+        _ => DefWindowProcW(hwnd, message, wparam, lparam),
+    }
 }
 
 unsafe fn open_search_for_selection(owner: HWND) {
@@ -561,19 +695,11 @@ unsafe fn open_settings(owner: HWND) {
     let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
     let mut badge_rect = RECT::default();
     let _ = GetWindowRect(owner, &mut badge_rect);
-    let (x, y) = popup_position(&badge_rect, 570, 680);
-    if let Ok(hwnd) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, SETTINGS_CLASS, w!("WordGlass  |  Settings"),
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, 570, 680, Some(owner), None, Some(instance), None) {
+    let (x, y) = popup_position(&badge_rect, 600, 680);
+    if let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), SETTINGS_CLASS, w!("LingoLumia  |  تنظیمات"),
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, 600, 680, Some(owner), None, Some(instance), None) {
         apply_glass(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOW);
-    }
-}
-
-unsafe fn close_application(search_window: HWND) {
-    if let Ok(owner) = GetWindow(search_window, GW_OWNER) {
-        let _ = DestroyWindow(owner);
-    } else {
-        let _ = DestroyWindow(search_window);
     }
 }
 
@@ -730,7 +856,7 @@ fn checkbox_value(hwnd: HWND, id: usize) -> bool {
 
 fn sync_startup(enabled: bool) {
     let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) else { return; };
-    let path = appdata.join(r"Microsoft\Windows\Start Menu\Programs\Startup\WordGlass.cmd");
+    let path = appdata.join(r"Microsoft\Windows\Start Menu\Programs\Startup\LingoLumia.cmd");
     if !enabled { let _ = std::fs::remove_file(path); return; }
     let Ok(executable) = std::env::current_exe() else { return; };
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
@@ -796,7 +922,7 @@ unsafe fn save_settings_from_ui(hwnd: HWND) {
     })();
     let Some((size, opacity, color, text_color, background, font, font_size, hotkey, mods, key, theme, style, shape)) = parsed else {
         let message = wide("مقادیر را بررسی کن: رنگ‌ها #RRGGBB، تم System/Light/Dark، مدل Liquid Glass/Soft/Classic و شکل Round/Circle است. میانبر باید حداقل یک کلید و یک اصلاح‌گر داشته باشد.");
-        let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("WordGlass"), MB_ICONWARNING | MB_OK);
+        let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("LingoLumia"), MB_ICONWARNING | MB_OK);
         return;
     };
     let settings_owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
@@ -810,7 +936,7 @@ unsafe fn save_settings_from_ui(hwnd: HWND) {
             let _ = RegisterHotKey(Some(main_window), TRANSLATE_HOTKEY,
                 windows::Win32::UI::Input::KeyboardAndMouse::HOT_KEY_MODIFIERS(old_mods) | MOD_NOREPEAT, old_key);
             let message = wide("این میانبر قبلاً توسط برنامهٔ دیگری گرفته شده است؛ میانبر فعلی نگه داشته شد.");
-            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("WordGlass"), MB_ICONWARNING | MB_OK);
+            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("LingoLumia"), MB_ICONWARNING | MB_OK);
             return;
         }
         HOTKEY_MODS.store(mods.0 as isize, Ordering::Relaxed);
@@ -835,7 +961,7 @@ unsafe fn save_settings_from_ui(hwnd: HWND) {
     if let Some(dir) = DATA_DIR.get() {
         if let Err(error) = config_guard.save(dir) {
             let message = wide(&format!("ذخیرهٔ تنظیمات انجام نشد: {error}"));
-            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("WordGlass"), MB_ICONERROR | MB_OK);
+            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("LingoLumia"), MB_ICONERROR | MB_OK);
             return;
         }
     }
@@ -887,6 +1013,7 @@ unsafe fn run_search(hwnd: HWND) {
     let query = get_text(input_hwnd);
     let config = current_settings();
     let is_persian = query.chars().any(|character| matches!(character as u32, 0x0600..=0x06ff | 0xfb50..=0xfdff | 0xfe70..=0xfeff));
+    set_control_direction(input_hwnd, is_persian, true);
     if (is_persian && !config.fa_en) || (!is_persian && !config.en_fa) {
         set_text(result_hwnd, if is_persian { "ترجمهٔ فارسی به انگلیسی در تنظیمات غیرفعال است." } else { "ترجمهٔ انگلیسی به فارسی در تنظیمات غیرفعال است." });
         return;
@@ -906,6 +1033,17 @@ unsafe fn run_search(hwnd: HWND) {
         Err(error) => format!("خطا در خواندن دیتابیس: {error}"),
     };
     set_text(result_hwnd, &result);
+    let result_is_persian = result.chars().any(|character| matches!(character as u32, 0x0600..=0x06ff | 0xfb50..=0xfdff | 0xfe70..=0xfeff));
+    set_control_direction(result_hwnd, result_is_persian, false);
+}
+
+unsafe fn set_control_direction(hwnd: HWND, right_to_left: bool, edit_control: bool) {
+    let mut style = GetWindowLongW(hwnd, GWL_STYLE);
+    style = (style & !0x0003) | if right_to_left { 0x0002 } else { 0 };
+    if edit_control { style = (style & !0x0003) | if right_to_left { 0x0002 } else { 0 }; }
+    let _ = SetWindowLongW(hwnd, GWL_STYLE, style);
+    let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
 }
 
 unsafe fn copy_result_to_clipboard(hwnd: HWND) {
@@ -940,7 +1078,7 @@ unsafe fn paint_badge(hwnd: HWND) {
     let mut rect = RECT::default();
     let _ = GetClientRect(hwnd, &mut rect);
     let config = current_settings();
-    let (text_color, background) = resolved_colors(&config);
+    let (_, background) = resolved_colors(&config);
     let brush = CreateSolidBrush(COLORREF(to_colorref(background)));
     let pen = CreatePen(PS_SOLID, 1, COLORREF(to_colorref(config.color)));
     let old_brush = SelectObject(dc, brush.into());
@@ -954,18 +1092,10 @@ unsafe fn paint_badge(hwnd: HWND) {
     let _ = SelectObject(dc, old_pen);
     let _ = DeleteObject(brush.into());
     let _ = DeleteObject(pen.into());
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, COLORREF(to_colorref(text_color)));
-    let face = wide(&config.font);
-    let font_size = ((rect.bottom - rect.top) as f32 * 0.52).round() as i32;
-    let font = CreateFontW(font_size, 0, 0, 0, FW_SEMIBOLD.0 as i32, 0, 0, 0, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-        (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32, PCWSTR(face.as_ptr()));
-    let old = SelectObject(dc, font.into());
-    let mut label = wide("A↔ا");
-    let _ = DrawTextW(dc, &mut label, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    let _ = SelectObject(dc, old);
-    let _ = DeleteObject(font.into());
+    let inset = ((rect.right - rect.left) / 5).max(2);
+    let icon = HICON(APP_ICON.load(Ordering::Relaxed) as *mut _);
+    let _ = DrawIconEx(dc, inset, inset, icon, (rect.right - inset * 2).max(1),
+        (rect.bottom - inset * 2).max(1), 0, None, DI_NORMAL);
     let _ = EndPaint(hwnd, &ps);
 }
 
@@ -1003,7 +1133,9 @@ unsafe fn draw_button(lparam: LPARAM) {
     let id = item.CtlID as usize;
     let config = current_settings();
     let (text_color, background) = resolved_colors(&config);
-    let primary = id == SEARCH_BUTTON || id == SETTINGS_SAVE || id == SEARCH_EXIT;
+    let selected_tab = id >= SETTINGS_TAB_GENERAL && id <= SETTINGS_TAB_ABOUT
+        && id as isize == SETTINGS_TAB_CURRENT.load(Ordering::Relaxed);
+    let primary = id == SEARCH_BUTTON || id == SETTINGS_SAVE || selected_tab;
     let mut fill = if primary { config.color } else { mix_color(background, config.color, 30) };
     if item.itemState.0 & 0x0001 != 0 { fill = mix_color(fill, 0xffffff, 12); }
     if item.itemState.0 & 0x0004 != 0 { fill = mix_color(fill, 0x777777, 35); }

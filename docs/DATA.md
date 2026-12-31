@@ -1,4 +1,4 @@
-# WordGlass dictionary data
+# LingoLumia dictionary data
 
 ## Product behavior
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a versioned WordGlass SQLite package from normalized UTF-8 TSV files."""
+"""Build a versioned LingoLumia SQLite package from normalized UTF-8 TSV files."""
 
 import argparse
 import csv
@@ -61,7 +61,7 @@ def build(args: argparse.Namespace) -> None:
             raise ValueError(f"incomplete entry or unknown source: {row['headword']!r}")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary_name = tempfile.mkstemp(prefix="wordglass-", suffix=".sqlite3", dir=args.output.parent)
+    fd, temporary_name = tempfile.mkstemp(prefix="lingolumia-", suffix=".sqlite3", dir=args.output.parent)
     os.close(fd)
     temporary = Path(temporary_name)
     try:
