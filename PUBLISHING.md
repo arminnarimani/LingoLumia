@@ -1,4 +1,4 @@
-# Build and publish LingoLumia v1.0.1
+# Build and publish LingoLumia v1.0.2
 
 The GitHub repository is already connected as `arminnarimani/LingoLumia`. These commands build the portable app and guided installer, then publish the release assets. Publishing makes the release public; inspect the commit and files first.
 
@@ -9,14 +9,15 @@ Run from the project root in PowerShell. Rust MSVC and Visual Studio's C++ workl
 ```powershell
 cargo build --release
 cargo build --release --manifest-path installer\Cargo.toml
-New-Item -ItemType Directory -Force dist | Out-Null
-Copy-Item target\release\lingolumia.exe dist\LingoLumia.exe -Force
-Copy-Item installer\target\release\LingoLumia-Setup.exe dist\LingoLumia-Setup.exe -Force
-Copy-Item LICENSE dist\LingoLumia-GPL-2.0.txt -Force
-Copy-Item data\English-Persian-Dictionary-LICENSE.txt dist\English-Persian-Dictionary-LICENSE.txt -Force
-$releaseHashes = @(Get-FileHash dist\LingoLumia.exe, dist\LingoLumia-Setup.exe, dist\LingoLumia-GPL-2.0.txt, dist\English-Persian-Dictionary-LICENSE.txt -Algorithm SHA256 |
+$releaseDir = Join-Path (Get-Location) 'dist\v1.0.2'
+New-Item -ItemType Directory -Force $releaseDir | Out-Null
+Copy-Item target\release\lingolumia.exe (Join-Path $releaseDir 'LingoLumia.exe') -Force
+Copy-Item installer\target\release\LingoLumia-Setup.exe (Join-Path $releaseDir 'LingoLumia-Setup.exe') -Force
+Copy-Item LICENSE (Join-Path $releaseDir 'LingoLumia-GPL-2.0.txt') -Force
+Copy-Item data\English-Persian-Dictionary-LICENSE.txt (Join-Path $releaseDir 'English-Persian-Dictionary-LICENSE.txt') -Force
+$releaseHashes = @(Get-FileHash (Join-Path $releaseDir 'LingoLumia.exe'), (Join-Path $releaseDir 'LingoLumia-Setup.exe'), (Join-Path $releaseDir 'LingoLumia-GPL-2.0.txt'), (Join-Path $releaseDir 'English-Persian-Dictionary-LICENSE.txt') -Algorithm SHA256 |
   ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" })
-[System.IO.File]::WriteAllLines((Join-Path (Get-Location) 'dist\SHA256SUMS.txt'), $releaseHashes, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllLines((Join-Path $releaseDir 'SHA256SUMS.txt'), $releaseHashes, [System.Text.UTF8Encoding]::new($false))
 ```
 
 `LingoLumia.exe` is portable and can run from any folder. The installer is per-user, includes the app and its license notices, creates a Start Menu shortcut, and defaults to launching LingoLumia at Windows sign-in. No extra runtime package or administrator access is needed.
@@ -30,7 +31,7 @@ git add .gitignore README.md CHANGELOG.md PUBLISHING.md LICENSE Cargo.toml Cargo
 git add "LingoLumia EN-Farsi Translation Icon.png"
 git status --short
 git diff --cached --check
-git commit -m "Release LingoLumia v1.0.1"
+git commit -m "Release LingoLumia v1.0.2"
 git push origin main
 ```
 
@@ -39,14 +40,14 @@ git push origin main
 Install and authenticate GitHub CLI if needed (`winget install --id GitHub.cli --exact`, then `gh auth login`). Publish the executable files, both license notices, and checksums:
 
 ```powershell
-gh release create v1.0.1 `
-  dist\LingoLumia-Setup.exe `
-  dist\LingoLumia.exe `
-  dist\LingoLumia-GPL-2.0.txt `
-  dist\English-Persian-Dictionary-LICENSE.txt `
-  dist\SHA256SUMS.txt `
-  --title "LingoLumia v1.0.1" `
-  --notes-file docs\releases\v1.0.1.md
+gh release create v1.0.2 `
+  dist\v1.0.2\LingoLumia-Setup.exe `
+  dist\v1.0.2\LingoLumia.exe `
+  dist\v1.0.2\LingoLumia-GPL-2.0.txt `
+  dist\v1.0.2\English-Persian-Dictionary-LICENSE.txt `
+  dist\v1.0.2\SHA256SUMS.txt `
+  --title "LingoLumia v1.0.2" `
+  --notes-file docs\releases\v1.0.2.md
 ```
 
 After publishing, check that the repository and release are public and verify the release asset downloads and SHA-256 values from a signed-out browser.

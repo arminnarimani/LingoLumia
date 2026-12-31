@@ -12,7 +12,7 @@ use std::{
     time::Instant,
 };
 use windows::{
-    core::{create_instance, w, PCWSTR},
+    core::{create_instance, w, PCWSTR, PWSTR},
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{Dwm::*, Gdi::*},
@@ -21,7 +21,7 @@ use windows::{
         System::Ole::OleFlushClipboard,
         UI::Input::KeyboardAndMouse::{EnableWindow, RegisterHotKey, TrackMouseEvent, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, TME_LEAVE, TRACKMOUSEEVENT, VK_SPACE},
         UI::Shell::{Shell_NotifyIconW, ShellExecuteW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW},
-        UI::Controls::DRAWITEMSTRUCT,
+        UI::Controls::{DRAWITEMSTRUCT, TTTOOLINFOW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TOOLTIPS_CLASSW, TTS_ALWAYSTIP},
         UI::WindowsAndMessaging::{*, HCURSOR, HMENU},
     },
 };
@@ -89,6 +89,9 @@ const BS_AUTOCHECKBOX_LOCAL: WINDOW_STYLE = WINDOW_STYLE(3);
 const CBS_DROPDOWNLIST_LOCAL: WINDOW_STYLE = WINDOW_STYLE(3);
 const ES_AUTOHSCROLL: WINDOW_STYLE = WINDOW_STYLE(128);
 const ES_RIGHT_LOCAL: WINDOW_STYLE = WINDOW_STYLE(2);
+const ES_MULTILINE_LOCAL: WINDOW_STYLE = WINDOW_STYLE(4);
+const ES_AUTOVSCROLL_LOCAL: WINDOW_STYLE = WINDOW_STYLE(64);
+const ES_READONLY_LOCAL: WINDOW_STYLE = WINDOW_STYLE(2048);
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static SETTINGS: OnceLock<Mutex<settings::Settings>> = OnceLock::new();
 static UI_FONT: AtomicIsize = AtomicIsize::new(0);
@@ -98,6 +101,7 @@ static ACTIVE_POPUP: AtomicIsize = AtomicIsize::new(0);
 static HOTKEY_MODS: AtomicIsize = AtomicIsize::new(0);
 static HOTKEY_KEY: AtomicIsize = AtomicIsize::new(0);
 static APP_ICON: AtomicIsize = AtomicIsize::new(0);
+static ACTIVE_FLOAT: AtomicIsize = AtomicIsize::new(0);
 thread_local! {
     static UI_AUTOMATION: RefCell<Option<windows::Win32::UI::Accessibility::IUIAutomation>> = const { RefCell::new(None) };
     static ACTIVE_SELECTION: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
@@ -161,6 +165,7 @@ fn main() -> windows::core::Result<()> {
             FLOAT_CLASS, w!("LingoLumia"), WS_POPUP,
             config.x, config.y, config.size, config.size, None, None, Some(instance), None,
         )?;
+        ACTIVE_FLOAT.store(hwnd.0 as isize, Ordering::Relaxed);
         add_tray_icon(hwnd);
         set_badge_opacity(hwnd, false);
         let _ = SetTimer(Some(hwnd), SELECTION_TIMER, 260, None);
@@ -395,6 +400,14 @@ unsafe extern "system" fn search_proc_ui(hwnd: HWND, message: u32, wparam: WPARA
             }
             LRESULT(0)
         }
+        WM_GETMINMAXINFO => {
+            if lparam.0 != 0 {
+                let limits = &mut *(lparam.0 as *mut MINMAXINFO);
+                limits.ptMinTrackSize.x = 520;
+                limits.ptMinTrackSize.y = 390;
+            }
+            LRESULT(0)
+        }
         WM_CLOSE => { let _ = DestroyWindow(hwnd); LRESULT(0) }
         WM_NCDESTROY => {
             if ACTIVE_SEARCH.load(Ordering::Relaxed) == hwnd.0 as isize { ACTIVE_SEARCH.store(0, Ordering::Relaxed); }
@@ -457,7 +470,7 @@ unsafe extern "system" fn settings_proc_ui(hwnd: HWND, message: u32, wparam: WPA
             add_control(hwnd, w!("COMBOBOX"), w!(""), 45, 390, 245, 160, SETTINGS_SHAPE, CBS_DROPDOWNLIST_LOCAL | WS_VSCROLL | WS_TABSTOP);
             add_control(hwnd, w!("STATIC"), w!("نشان شناور را می‌توانی جابه‌جا کنی؛ کنار لبهٔ صفحه می‌چسبد."), 45, 448, 500, 34, 3107, SS_RIGHT_LOCAL);
 
-            add_control(hwnd, w!("STATIC"), w!("LingoLumia v1.0.1"), 45, 142, 500, 42, SETTINGS_ABOUT_VERSION_LABEL, SS_RIGHT_LOCAL);
+            add_control(hwnd, w!("STATIC"), w!("LingoLumia v1.0.2"), 45, 142, 500, 42, SETTINGS_ABOUT_VERSION_LABEL, SS_RIGHT_LOCAL);
             add_control(hwnd, w!("STATIC"), w!("سازنده: Armin Narimani"), 45, 200, 500, 36, SETTINGS_ABOUT_CREATOR_LABEL, SS_RIGHT_LOCAL);
             add_control(hwnd, w!("BUTTON"), w!("arminnarimani.ir  ↗"), 315, 252, 230, 42, SETTINGS_SITE_LINK, BS_PUSHBUTTON | WS_TABSTOP);
             add_control(hwnd, w!("STATIC"), w!("واژه‌نامهٔ انگلیسی به فارسی به‌صورت آفلاین در برنامه است."), 45, 328, 500, 52, SETTINGS_ABOUT_DICTIONARY_LABEL, SS_RIGHT_LOCAL);
@@ -589,8 +602,9 @@ unsafe fn open_main_window(_owner: HWND) {
         return;
     }
     let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+    let screen_height = GetSystemMetrics(SM_CYSCREEN);
     if let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), SEARCH_CLASS, w!("LingoLumia"),
-        WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 660, 520,
+        WS_OVERLAPPEDWINDOW | WS_VISIBLE, 24, (screen_height - 560).max(24), 660, 520,
         None, None, Some(instance), None) {
         ACTIVE_SEARCH.store(hwnd.0 as isize, Ordering::Relaxed);
         apply_glass(hwnd);
@@ -621,10 +635,10 @@ unsafe fn open_translation_popup(owner: HWND, text: &str) {
     if !existing.0.is_null() && IsWindow(Some(existing)).as_bool() { let _ = DestroyWindow(existing); }
     let mut anchor = RECT::default();
     let _ = GetWindowRect(owner, &mut anchor);
-    let (x, y) = popup_position(&anchor, 360, 245);
+    let (x, y) = popup_position(&anchor, 380, 285);
     let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
     if let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), POPUP_CLASS, w!("LingoLumia"),
-        WS_POPUP | WS_CAPTION | WS_SYSMENU, x, y, 380, 290, Some(owner), None, Some(instance), None) {
+        WS_POPUP | WS_CAPTION | WS_SYSMENU, x, y, 400, 330, Some(owner), None, Some(instance), None) {
         ACTIVE_POPUP.store(hwnd.0 as isize, Ordering::Relaxed);
         set_control_text(hwnd, 110, text.trim());
         let query = text.split_whitespace().next().unwrap_or(text).trim_matches(|c: char| !c.is_alphanumeric());
@@ -634,7 +648,7 @@ unsafe fn open_translation_popup(owner: HWND, text: &str) {
         let details = entries.first().map(|entry| {
             let pronunciation = entry.pronunciation.as_deref().map(|v| format!("تلفظ: /{v}/")).unwrap_or_else(|| "تلفظ: موجود نیست".into());
             let synonyms = entry.synonyms.as_deref().map(|v| format!("مترادف: {v}")).unwrap_or_else(|| "مترادف: موجود نیست".into());
-            format!("{pronunciation}\n{synonyms}\nنمونه: «{}» یعنی «{}». ", entry.headword, entry.meaning)
+            format!("ترجمه: {}\n{pronunciation}\n{synonyms}\nنمونه: «{}» یعنی «{}». ", entry.meaning, entry.headword, entry.meaning)
         }).unwrap_or_else(|| "تلفظ و مترادف: موجود نیست\nمثال: در واژه‌نامهٔ فعلی ثبت نشده است.".into());
         set_control_text(hwnd, 111, &meaning);
         set_control_text(hwnd, 112, &details);
@@ -648,10 +662,14 @@ unsafe extern "system" fn translation_popup_proc(hwnd: HWND, message: u32, wpara
     match message {
         WM_CREATE => {
             add_control(hwnd, w!("STATIC"), w!(""), 18, 16, 340, 32, 110, SS_RIGHT_LOCAL);
-            add_control(hwnd, w!("STATIC"), w!(""), 18, 54, 340, 62, 111, SS_RIGHT_LOCAL);
-            add_control(hwnd, w!("STATIC"), w!(""), 18, 122, 340, 82, 112, SS_RIGHT_LOCAL);
-            add_control(hwnd, w!("BUTTON"), w!("کپی ترجمه"), 18, 214, 118, 34, SEARCH_COPY, BS_PUSHBUTTON | WS_TABSTOP);
-            add_control(hwnd, w!("BUTTON"), w!("⚙"), 310, 214, 48, 34, SETTINGS_BUTTON, BS_PUSHBUTTON | WS_TABSTOP);
+            let translation = add_control(hwnd, w!("STATIC"), w!(""), 0, 0, 1, 1, 111, SS_RIGHT_LOCAL);
+            let _ = ShowWindow(translation, SW_HIDE);
+            add_control(hwnd, w!("EDIT"), w!(""), 18, 58, 364, 205, 112,
+                ES_MULTILINE_LOCAL | ES_AUTOVSCROLL_LOCAL | ES_READONLY_LOCAL | ES_RIGHT_LOCAL | WS_BORDER | WS_VSCROLL | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("⧉"), 18, 276, 46, 34, SEARCH_COPY, BS_PUSHBUTTON | WS_TABSTOP);
+            add_control(hwnd, w!("BUTTON"), w!("⚙"), 336, 276, 46, 34, SETTINGS_BUTTON, BS_PUSHBUTTON | WS_TABSTOP);
+            add_popup_tooltip(hwnd, SEARCH_COPY, w!("کپی ترجمه"));
+            add_popup_tooltip(hwnd, SETTINGS_BUTTON, w!("تنظیمات"));
             LRESULT(0)
         }
         WM_COMMAND => match wparam.0 & 0xffff {
@@ -692,15 +710,35 @@ unsafe fn open_search_for_selection(owner: HWND) {
 }
 
 unsafe fn open_settings(owner: HWND) {
+    let float = HWND(ACTIVE_FLOAT.load(Ordering::Relaxed) as *mut _);
+    let settings_owner = if !float.0.is_null() && IsWindow(Some(float)).as_bool() { float } else { owner };
     let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
     let mut badge_rect = RECT::default();
     let _ = GetWindowRect(owner, &mut badge_rect);
     let (x, y) = popup_position(&badge_rect, 600, 680);
     if let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), SETTINGS_CLASS, w!("LingoLumia  |  تنظیمات"),
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, 600, 680, Some(owner), None, Some(instance), None) {
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, 600, 680, Some(settings_owner), None, Some(instance), None) {
         apply_glass(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
     }
+}
+
+unsafe fn add_popup_tooltip(parent: HWND, control_id: usize, text: PCWSTR) {
+    let Ok(control) = GetDlgItem(Some(parent), control_id as i32) else { return; };
+    let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+    let Ok(tooltip) = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, PCWSTR::null(),
+        WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP), CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+        Some(parent), None, Some(instance), None) else { return; };
+    let info = TTTOOLINFOW {
+        cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+        uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+        hwnd: parent,
+        uId: control.0 as usize,
+        lpszText: PWSTR(text.0 as *mut u16),
+        ..Default::default()
+    };
+    let _ = SendMessageW(tooltip, TTM_ADDTOOLW, Some(WPARAM(0)), Some(LPARAM(&info as *const _ as isize)));
 }
 
 unsafe fn start_manual_dictionary_update(hwnd: HWND) {
@@ -925,8 +963,7 @@ unsafe fn save_settings_from_ui(hwnd: HWND) {
         let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("LingoLumia"), MB_ICONWARNING | MB_OK);
         return;
     };
-    let settings_owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
-    let main_window = GetWindow(settings_owner, GW_OWNER).unwrap_or_default();
+    let main_window = HWND(ACTIVE_FLOAT.load(Ordering::Relaxed) as *mut _);
     if !main_window.0.is_null() {
         let old_mods = HOTKEY_MODS.load(Ordering::Relaxed) as u32;
         let old_key = HOTKEY_KEY.load(Ordering::Relaxed) as u32;
@@ -973,10 +1010,10 @@ unsafe fn save_settings_from_ui(hwnd: HWND) {
     let old_brush = EDIT_BRUSH.swap(new_brush.0 as isize, Ordering::Relaxed);
     if old_brush != 0 { let _ = unsafe { DeleteObject(HBRUSH(old_brush as *mut _).into()) }; }
     sync_startup(config.startup);
-    if let Ok(owner) = GetWindow(settings_owner, GW_OWNER) {
-        let _ = SetWindowPos(owner, None, config.x, config.y, config.size, config.size, SWP_NOACTIVATE);
-        set_badge_opacity(owner, cached_selection().is_some());
-        let _ = InvalidateRect(Some(owner), None, true);
+    if !main_window.0.is_null() {
+        let _ = SetWindowPos(main_window, None, config.x, config.y, config.size, config.size, SWP_NOACTIVATE);
+        set_badge_opacity(main_window, cached_selection().is_some());
+        let _ = InvalidateRect(Some(main_window), None, true);
     }
     let active = HWND(ACTIVE_SEARCH.load(Ordering::Relaxed) as *mut _);
     if !active.0.is_null() {
@@ -1138,6 +1175,7 @@ unsafe fn draw_button(lparam: LPARAM) {
     let primary = id == SEARCH_BUTTON || id == SETTINGS_SAVE || selected_tab;
     let mut fill = if primary { config.color } else { mix_color(background, config.color, 30) };
     if item.itemState.0 & 0x0001 != 0 { fill = mix_color(fill, 0xffffff, 12); }
+    if item.itemState.0 & 0x0040 != 0 { fill = mix_color(fill, 0xffffff, 24); }
     if item.itemState.0 & 0x0004 != 0 { fill = mix_color(fill, 0x777777, 35); }
     let brush = CreateSolidBrush(COLORREF(to_colorref(fill)));
     let pen = CreatePen(PS_SOLID, 1, COLORREF(to_colorref(config.color)));
